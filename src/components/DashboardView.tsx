@@ -62,21 +62,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white p-6 sm:p-8 border border-slate-700/60 shadow-xl">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none"></div>
         
-        <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold mb-4 border border-amber-500/40">
-            <Shield className="w-3.5 h-3.5" />
-            <span>Katalog Resmi Tahun Anggaran 2027</span>
+        <div className="relative z-10 max-w-4xl">
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <img
+              src="/assets/aistudio/download_625c72b1.jpg"
+              alt="Logo Puspimjemenhan"
+              className="w-14 h-14 rounded-full object-cover border-2 border-amber-400 shadow-lg bg-white shrink-0"
+            />
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold border border-amber-500/40">
+                <Shield className="w-3.5 h-3.5" />
+                <span>Matriks Program Diklat &amp; Kode Materi TA 2027 • Satker: Puspimjemenhan BPSDM Han Kemhan RI</span>
+              </div>
+              <div className="text-xs text-amber-200 font-semibold mt-1">
+                Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.
+              </div>
+            </div>
           </div>
           
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight">
             Sistem Informasi Manajemen Diklat <br />
-            <span className="text-amber-400 font-serif">PUSPIMJEMENHAN BADIKLAT KEMHAN RI</span>
+            <span className="text-amber-400 font-serif">PUSPIMJEMENHAN BPSDM HAN KEMHAN RI</span>
           </h2>
           
           <p className="mt-3 text-slate-300 text-sm sm:text-base leading-relaxed">
-            Pusat Kepemimpinan dan Manajemen Pertahanan bertugas menyelenggarakan pendidikan dan pelatihan strategis 
-            di bidang kepemimpinan, manajemen, siber, fungsional, dan pertahanan negara guna mewujudkan aparatur pertahanan yang tangguh, 
-            profesional, dan berintegritas tinggi.
+            Pusat Kepemimpinan dan Manajemen Pertahanan BPSDM Han Kemhan RI menyelenggarakan 43 Program Diklat strategis (372 Kode Materi <code>01_01</code> s.d. <code>43_07</code>) yang diampu oleh 60 Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) serta Alokasi Pemateri Eksternal.
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -86,6 +96,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               <ClipboardList className="w-4 h-4 text-slate-950" />
               <span>Form Identifikasi 60 WI</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('rundown')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20 cursor-pointer"
+            >
+              <Clock className="w-4 h-4 text-slate-950" />
+              <span>Susun Rundown Otomatis</span>
             </button>
             {onOpenPrintRecap && (
               <button
@@ -97,11 +114,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             )}
             <button
-              onClick={() => setActiveTab('eligibility')}
+              onClick={() => setActiveTab('lecturers')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-sm transition cursor-pointer"
             >
-              <CheckCircle className="w-4 h-4 text-amber-400" />
-              <span>Cek Kelayakan Personel (Eligibility)</span>
+              <Users className="w-4 h-4 text-amber-400" />
+              <span>60 WI &amp; Pemateri Eksternal</span>
             </button>
             <button
               onClick={() => setActiveTab('catalog')}
@@ -109,13 +126,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               <BookOpen className="w-4 h-4 text-amber-400" />
               <span>Jelajahi 43 Katalog Diklat</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('ai-assistant')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-900/50 hover:bg-blue-800/60 text-blue-200 border border-blue-500/40 font-semibold text-sm transition cursor-pointer"
-            >
-              <Cpu className="w-4 h-4 text-blue-400" />
-              <span>Tanya AI Puspimjemen</span>
             </button>
           </div>
         </div>
@@ -233,16 +243,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30">
               <Award className="w-3.5 h-3.5" />
-              <span>Plt. Kapuspimjemenhan: Laksma TNI Anis Rusdiyono</span>
+              <span>Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</span>
             </span>
           </div>
           <h3 className="text-lg sm:text-xl font-black text-white">
-            Distribusi Tugas Mengajar Berimbang 60 Widyaiswara TA 2027
+            Distribusi Tugas Mengajar Berimbang 60 Widyaiswara &amp; Alokasi Pemateri Eksternal TA 2027
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Seluruh 60 Widyaiswara (40 Ahli Madya, 11 Ahli Muda, 9 Ahli Pertama • 39 Militer TNI &amp; 21 Sipil PNS Kemhan) 
-            telah terdistribusi secara merata (rata-rata 2–3 diklat/orang) dengan menerapkan <strong>Azas Keberimbangan antara TNI dan Sipil</strong> 
-            pada setiap program diklat (100% program melibatkan perwira TNI dan PNS Kemhan secara kolaboratif, zero clash schedule).
+            Seluruh 60 Widyaiswara Satker <strong>Puspimjemenhan BPSDM Han Kemhan RI</strong> (40 Ahli Madya, 11 Ahli Muda, 9 Ahli Pertama • 39 Militer TNI &amp; 21 Sipil PNS Kemhan) 
+            telah terdistribusi secara merata dengan menerapkan <strong>Azas Keberimbangan antara TNI dan Sipil</strong> serta didukung <strong>Alokasi Pemateri Eksternal</strong> (di luar Satker Puspimjemenhan BPSDM Han Kemhan RI).
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
             <span className="flex items-center gap-1 text-emerald-400 font-semibold">

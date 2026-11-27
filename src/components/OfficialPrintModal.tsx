@@ -80,7 +80,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Pengesahan oleh: <strong className="text-amber-300">Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono</strong>
+                  Pengesahan oleh: <strong className="text-amber-300">Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</strong>
                 </p>
               </div>
             </div>
@@ -221,21 +221,23 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
           {/* KOP SURAT RESMI KEMHAN RI */}
           <div className="text-center border-b-2 border-slate-900 pb-4 mb-6">
             <div className="flex items-center justify-center gap-4 mb-2">
-              <div className="w-14 h-14 rounded-full border-2 border-slate-900 flex items-center justify-center font-bold text-[10px] text-center tracking-tighter uppercase p-1 font-sans">
-                KEMHAN RI
-              </div>
+              <img
+                src="/assets/aistudio/download_625c72b1.jpg"
+                alt="Logo Puspimjemenhan BPSDM Han Kemhan RI"
+                className="w-16 h-16 rounded-full object-cover border-2 border-slate-900 shrink-0"
+              />
               <div>
                 <h3 className="font-bold text-sm tracking-widest uppercase font-sans text-slate-900">
                   KEMENTERIAN PERTAHANAN REPUBLIK INDONESIA
                 </h3>
                 <h4 className="font-bold text-xs tracking-wider uppercase font-sans text-slate-800">
-                  BADAN PENDIDIKAN DAN PELATIHAN PERTAHANAN
+                  BADAN PENGEMBANGAN SUMBER DAYA MANUSIA PERTAHANAN
                 </h4>
-                <h5 className="font-semibold text-xs tracking-normal uppercase font-sans text-slate-700">
-                  PUSAT KEPEMIMPINAN DAN MANAJEMEN PERTAHANAN
+                <h5 className="font-bold text-xs tracking-normal uppercase font-sans text-slate-900">
+                  PUSAT KEPEMIMPINAN DAN MANAJEMEN PERTAHANAN (PUSPIMJEMENHAN)
                 </h5>
                 <p className="text-[10px] text-slate-500 font-sans mt-0.5">
-                  Jl. Salemba Raya No. 14 Jakarta Pusat • Kampus Pondok Labu Jakarta Selatan • Website: badiklat.kemhan.go.id
+                  Jl. Salemba Raya No. 14 Jakarta Pusat • Kampus Pondok Labu Jakarta Selatan • Satker: Puspimjemenhan BPSDM Han Kemhan RI
                 </p>
               </div>
             </div>
@@ -473,7 +475,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                   <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
-                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                   <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                 </div>
               </div>
@@ -598,7 +600,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                   <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
-                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                   <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                 </div>
               </div>
@@ -746,7 +748,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p className="font-bold">Mengetahui &amp; Menyetujui,</p>
                   <p className="font-bold text-[11px]">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-14"></div>
-                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                   <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                 </div>
               </div>
@@ -851,7 +853,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p>Jakarta, Januari 2027</p>
                   <p className="font-bold mt-1">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
-                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                   <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                 </div>
               </div>
@@ -1120,7 +1122,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p>Mengetahui,</p>
                   <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
-                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                   <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                 </div>
 
@@ -1287,7 +1289,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                     <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                     <div className="h-16"></div>
-                    <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono</p>
+                    <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                     <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
                   </div>
                 </div>

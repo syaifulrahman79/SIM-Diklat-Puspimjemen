@@ -5,7 +5,9 @@ import {
   SUBJECT_MATRICES, 
   type LecturerPreference,
   getStoredLecturerPreferences,
-  DEFAULT_LECTURER_PREFERENCES
+  DEFAULT_LECTURER_PREFERENCES,
+  DEFAULT_EXTERNAL_SPEAKERS,
+  getStoredExternalSpeakers
 } from './lecturersData.ts';
 
 export interface AssignmentRecord {
@@ -18,8 +20,11 @@ export interface AssignmentRecord {
   dateAssigned: string;
   room?: string;
   sessionNotes?: string;
-  preferenceRank?: 'Prioritas 1' | 'Prioritas 2' | 'Prioritas 3' | 'Sesuai Rumpun Kompetensi';
+  preferenceRank?: 'Prioritas 1' | 'Prioritas 2' | 'Prioritas 3' | 'Sesuai Rumpun Kompetensi' | 'Narasumber Eksternal';
   isPreferenceMatch?: boolean;
+  isExternal?: boolean;
+  externalInstitution?: string;
+  externalRankTitle?: string;
 }
 
 export interface ConflictAlert {
@@ -57,15 +62,18 @@ export interface ProgramTniSipilBalance {
   totalInstructors: number;
   tniCount: number;
   sipilCount: number;
+  externalCount?: number;
   isBalanced: boolean; // Both TNI and Sipil present
   statusLabel: string; // e.g. "Sinergi Berimbang: 2 TNI • 1 Sipil"
   tniInstructors: { id: number; name: string; rankTitle: string; subject: string }[];
   sipilInstructors: { id: number; name: string; rankTitle: string; subject: string }[];
+  externalInstructors?: { id: number; name: string; rankTitle: string; institution: string; subject: string }[];
 }
 
 export interface WorkloadDistributionSummary {
   totalLecturers: number;
   totalAssignments: number;
+  totalExternalAssignments?: number;
   averageLoad: number;
   minLoad: number;
   maxLoad: number;
@@ -79,8 +87,8 @@ export interface WorkloadDistributionSummary {
   totalPriority2Matches: number;
   lecturerStats: LecturerWorkloadStats[];
   // Azas Keberimbangan TNI - Sipil Metrics
-  totalTniLecturers: number; // 41
-  totalSipilLecturers: number; // 26
+  totalTniLecturers: number; // 39
+  totalSipilLecturers: number; // 21
   totalTniAssignments: number;
   totalSipilAssignments: number;
   averageTniLoad: number;
@@ -91,7 +99,7 @@ export interface WorkloadDistributionSummary {
   programBalances: ProgramTniSipilBalance[];
 }
 
-const STORAGE_KEY_ASSIGNMENTS = 'sim_diklat_assignments_v10';
+const STORAGE_KEY_ASSIGNMENTS = 'sim_diklat_assignments_v11';
 
 // Check whether two ISO date ranges overlap
 export function checkDateOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
@@ -144,7 +152,7 @@ export function getProgramAssignedSubjects(
   return map;
 }
 
-// Calculate the TNI - Sipil balance for a single training program
+// Calculate the TNI - Sipil balance for a single training program (plus External Speakers)
 export function getProgramTniSipilBalance(
   programId: number, 
   assignments: AssignmentRecord[]
@@ -154,8 +162,19 @@ export function getProgramTniSipilBalance(
   
   const tniInstructors: { id: number; name: string; rankTitle: string; subject: string }[] = [];
   const sipilInstructors: { id: number; name: string; rankTitle: string; subject: string }[] = [];
+  const externalInstructors: { id: number; name: string; rankTitle: string; institution: string; subject: string }[] = [];
 
   progAssignments.forEach(asg => {
+    if (asg.isExternal || asg.lecturerId >= 900) {
+      externalInstructors.push({
+        id: asg.lecturerId,
+        name: asg.lecturerName,
+        rankTitle: asg.externalRankTitle || 'Narasumber Eksternal',
+        institution: asg.externalInstitution || 'Instansi Eksternal',
+        subject: asg.subject
+      });
+      return;
+    }
     const lec = LECTURERS_DATA.find(l => l.id === asg.lecturerId);
     if (lec?.category === 'Militer') {
       tniInstructors.push({ id: lec.id, name: lec.name, rankTitle: lec.rankTitle, subject: asg.subject });
@@ -166,11 +185,12 @@ export function getProgramTniSipilBalance(
 
   const tniCount = tniInstructors.length;
   const sipilCount = sipilInstructors.length;
+  const externalCount = externalInstructors.length;
   const isBalanced = tniCount > 0 && sipilCount > 0;
 
   let statusLabel = '';
   if (isBalanced) {
-    statusLabel = `Sinergi Berimbang: ${tniCount} TNI • ${sipilCount} PNS`;
+    statusLabel = `Sinergi Berimbang: ${tniCount} TNI • ${sipilCount} PNS${externalCount > 0 ? ` • ${externalCount} Eksternal` : ''}`;
   } else if (tniCount > 0 && sipilCount === 0) {
     statusLabel = `Hanya Militer TNI (${tniCount} Pengampu)`;
   } else if (sipilCount > 0 && tniCount === 0) {
@@ -186,10 +206,12 @@ export function getProgramTniSipilBalance(
     totalInstructors: progAssignments.length,
     tniCount,
     sipilCount,
+    externalCount,
     isBalanced,
     statusLabel,
     tniInstructors,
-    sipilInstructors
+    sipilInstructors,
+    externalInstructors
   };
 }
 
@@ -394,7 +416,9 @@ export function getWorkloadDistributionSummary(assignments: AssignmentRecord[]):
   const loads = lecturerStats.map(s => s.assignmentCount);
   const minLoad = loads.length ? Math.min(...loads) : 0;
   const maxLoad = loads.length ? Math.max(...loads) : 0;
-  const averageLoad = totalLecturers > 0 ? Number((totalAssignments / totalLecturers).toFixed(2)) : 0;
+  const internalAssignmentsCount = totalTniAssignments + totalSipilAssignments;
+  const totalExternalAssignments = assignments.filter(a => a.isExternal || a.lecturerId >= 900).length;
+  const averageLoad = totalLecturers > 0 ? Number((internalAssignmentsCount / totalLecturers).toFixed(2)) : 0;
 
   const underloadedCount = lecturerStats.filter(s => s.status === 'UNDERLOAD').length;
   const balancedCount = lecturerStats.filter(s => s.status === 'BALANCED').length;
@@ -406,8 +430,8 @@ export function getWorkloadDistributionSummary(assignments: AssignmentRecord[]):
     ? Math.round((balancedWithoutConflictCount / totalLecturers) * 100) 
     : 0;
 
-  const preferenceAlignmentIndexPercent = totalAssignments > 0
-    ? Math.round((totalMatchedAssignments / totalAssignments) * 100)
+  const preferenceAlignmentIndexPercent = internalAssignmentsCount > 0
+    ? Math.round((totalMatchedAssignments / internalAssignmentsCount) * 100)
     : 100;
 
   // Compute TNI - Sipil program balance across all 43 programs
@@ -429,6 +453,7 @@ export function getWorkloadDistributionSummary(assignments: AssignmentRecord[]):
   return {
     totalLecturers,
     totalAssignments,
+    totalExternalAssignments,
     averageLoad,
     minLoad,
     maxLoad,
@@ -719,6 +744,43 @@ export function generateBalancedAssignments(): AssignmentRecord[] {
         preferenceRank: evalResult.rank,
         isPreferenceMatch: evalResult.isMatch
       });
+    }
+  }
+
+  // Pass 3: Alokasi Pemateri Eksternal (di luar Satker Puspimjemenhan BPSDM Han Kemhan RI)
+  // untuk materi khusus (Siber BSSN, Kebijakan LAN RI, PBJP LKPP, BNLS RSPAD, SPAN/SAKTI Kemenkeu, Kearsipan ANRI, Statistik BPS, dll.)
+  const externalSpeakers = getStoredExternalSpeakers();
+  for (const ext of externalSpeakers) {
+    for (const subj of ext.subjects.slice(0, 2)) {
+      const codeMatch = subj.match(/^(\d{2})_\d{2}/);
+      const progId = codeMatch ? parseInt(codeMatch[1], 10) : null;
+      if (!progId) continue;
+      const targetProg = programMap.get(progId);
+      if (!targetProg) continue;
+
+      const currentProgSubjects = programAssignedSubjects.get(targetProg.id);
+      const normSubj = subj.trim().toLowerCase();
+
+      // Assign if subject is still vacant in that program
+      if (currentProgSubjects && !currentProgSubjects.has(normSubj)) {
+        currentProgSubjects.add(normSubj);
+        result.push({
+          id: `ASG-EXT-${String(assignmentSerial++).padStart(3, '0')}`,
+          lecturerId: ext.id,
+          lecturerName: ext.name,
+          programId: targetProg.id,
+          programName: targetProg.name,
+          subject: subj,
+          dateAssigned: targetProg.startDate,
+          room: targetProg.location.includes('Pondok Labu') ? 'Auditorium Utama Pondok Labu' : 'Aula Utama Puspimjemenhan Salemba',
+          sessionNotes: `Alokasi Pemateri Eksternal dari ${ext.institution} (${ext.specialization})`,
+          preferenceRank: 'Narasumber Eksternal',
+          isPreferenceMatch: true,
+          isExternal: true,
+          externalInstitution: ext.institution,
+          externalRankTitle: ext.rankTitle
+        });
+      }
     }
   }
 

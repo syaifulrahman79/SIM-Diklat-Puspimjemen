@@ -47,22 +47,35 @@ import { TRAINING_PROGRAMS, TrainingProgram } from '../data/programsData.ts';
 
 interface WiIdentificationFormViewProps {
   assignments: AssignmentRecord[];
+  initialLecturerId?: number | null;
   onAssignmentsUpdated: (newAssignments: AssignmentRecord[]) => void;
   onOpenPrintModal: (type: 'workload-report' | 'program-recap' | 'comprehensive-recap' | 'wi-blank-form' | 'wi-individual-form', specificLecturer?: Lecturer) => void;
   onSelectProgram?: (program: TrainingProgram) => void;
+  onSelectLecturerProfile?: (lecturerId: number) => void;
 }
 
 export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> = ({
   assignments,
+  initialLecturerId,
   onAssignmentsUpdated,
   onOpenPrintModal,
-  onSelectProgram
+  onSelectProgram,
+  onSelectLecturerProfile
 }) => {
   // Navigation tabs within this view
   const [activeSubTab, setActiveSubTab] = useState<'form' | 'recap' | 'synergy-matrix' | 'catalog'>('form');
 
-  // Currently selected lecturer for the individual intake form (Default: WI #1)
-  const [selectedLecturerId, setSelectedLecturerId] = useState<number>(1);
+  // Currently selected lecturer for the individual intake form (Default: WI #1 or initialLecturerId)
+  const [selectedLecturerId, setSelectedLecturerId] = useState<number>(
+    initialLecturerId && initialLecturerId < 900 ? initialLecturerId : 1
+  );
+
+  React.useEffect(() => {
+    if (initialLecturerId && initialLecturerId < 900) {
+      setSelectedLecturerId(initialLecturerId);
+      setActiveSubTab('form');
+    }
+  }, [initialLecturerId]);
 
   // Stored preferences state
   const [preferencesMap, setPreferencesMap] = useState<Record<number, LecturerPreference>>(() => getStoredLecturerPreferences());
@@ -392,29 +405,30 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
+              <img
+                src="/assets/aistudio/download_625c72b1.jpg"
+                alt="Logo Puspimjemenhan"
+                className="w-11 h-11 rounded-full object-cover border-2 border-amber-400 shadow-md shrink-0"
+              />
               <span className="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold tracking-wide flex items-center gap-1.5">
                 <ClipboardList className="w-3.5 h-3.5" />
                 INSTRUMEN IDENTIFIKASI AWAL TA 2027
               </span>
               <span className="px-2.5 py-1 rounded-md bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold">
-                60 Widyaiswara & APN Puspimjemenhan
+                Satker: Puspimjemenhan BPSDM Han Kemhan RI (60 WI)
               </span>
               <span className="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1">
                 <Award className="w-3.5 h-3.5 text-amber-400" />
-                Plt. Kapuspimjemenhan: Laksma TNI Anis Rusdiyono
-              </span>
-              <span className="px-2.5 py-1 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/60 text-xs font-bold flex items-center gap-1">
-                <Check className="w-3 h-3" /> 100% Kuota Berimbang Terpenuhi
+                Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.
               </span>
             </div>
 
             <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-white">
-              Formulir Identifikasi Awal Pemilihan Materi & Mata Diklat WI
+              Formulir Identifikasi Awal Pemilihan Materi &amp; Mata Diklat WI
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Instrumen resmi penyerapan aspirasi dan pemetaan kompetensi 60 Widyaiswara (39 TNI & 21 PNS Kemhan) 
-              berdasarkan <strong>Katalog Diklat TA 2027 (43 Program)</strong>. Menjamin kesesuaian keahlian, pemerataan 
-              beban mengajar ideal (2–3 diklat/WI), serta pencegahan tumpang tindih dan bentrok jadwal.
+              Instrumen resmi penyerapan aspirasi dan pemetaan kompetensi 60 Widyaiswara Satker <strong>Puspimjemenhan BPSDM Han Kemhan RI</strong> (39 TNI &amp; 21 PNS Kemhan) beserta alokasi Pemateri Eksternal 
+              berdasarkan <strong>Matriks Program Diklat &amp; Kode Materi TA 2027 (43 Program / 372 Kode Materi)</strong>.
             </p>
           </div>
 
@@ -1253,7 +1267,21 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
                         {/* Name & Rank */}
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                            <span>{stat.lecturerName}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSelectLecturerProfile) {
+                                  onSelectLecturerProfile(stat.lecturerId);
+                                } else {
+                                  setSelectedLecturerId(stat.lecturerId);
+                                  setActiveSubTab('form');
+                                }
+                              }}
+                              className="text-blue-700 hover:text-amber-700 hover:underline font-bold text-left cursor-pointer"
+                              title="Klik Hyperlink untuk membuka profil data Widyaiswara ini"
+                            >
+                              {stat.lecturerName}
+                            </button>
                             {selectedLecturerId === stat.lecturerId && (
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                             )}

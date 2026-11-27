@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   LECTURERS_DATA, 
   Lecturer, 
@@ -6,7 +6,10 @@ import {
   LecturerPreference,
   getStoredLecturerPreferences,
   saveLecturerPreference,
-  resetDefaultLecturerPreferences
+  resetDefaultLecturerPreferences,
+  ExternalSpeaker,
+  getStoredExternalSpeakers,
+  saveExternalSpeaker
 } from '../data/lecturersData.ts';
 import { 
   AssignmentRecord, 
@@ -45,17 +48,22 @@ import {
   Star,
   Pencil,
   Compass,
-  Check
+  Check,
+  Globe,
+  ExternalLink
 } from 'lucide-react';
 
 interface LecturersViewProps {
   assignments: AssignmentRecord[];
   conflicts: ConflictAlert[];
-  onOpenAssignModal: (lecturer?: Lecturer, program?: TrainingProgram) => void;
+  focusedLecturerId?: number | null;
+  onClearFocusedLecturer?: () => void;
+  onOpenAssignModal: (lecturer?: Lecturer, program?: TrainingProgram, isExternal?: boolean) => void;
   onRemoveAssignment: (id: string) => void;
   onApplyBalancedSchedule?: () => void;
   onPrintWorkloadReport?: (summary: WorkloadDistributionSummary) => void;
   onSelectProgramById?: (programId: number) => void;
+  onOpenWiFormForLecturer?: (lecturerId: number) => void;
 }
 
 interface PreferenceEditModalProps {
@@ -302,18 +310,42 @@ const PreferenceEditModal: React.FC<PreferenceEditModalProps> = ({
 export const LecturersView: React.FC<LecturersViewProps> = ({
   assignments,
   conflicts,
+  focusedLecturerId,
+  onClearFocusedLecturer,
   onOpenAssignModal,
   onRemoveAssignment,
   onApplyBalancedSchedule,
-  onPrintWorkloadReport
+  onPrintWorkloadReport,
+  onSelectProgramById,
+  onOpenWiFormForLecturer
 }) => {
-  const [subTab, setSubTab] = useState<'workload' | 'preferences' | 'directory' | 'matrix' | 'assignments'>('workload');
+  const [subTab, setSubTab] = useState<'workload' | 'preferences' | 'directory' | 'external' | 'matrix' | 'assignments'>('workload');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGrade, setSelectedGrade] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedWorkloadFilter, setSelectedWorkloadFilter] = useState<string>('ALL');
   const [selectedMatrixSubject, setSelectedMatrixSubject] = useState<string>(Object.keys(SUBJECT_MATRICES)[0]);
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
+
+  // External Speakers state
+  const [externalSpeakers, setExternalSpeakers] = useState<ExternalSpeaker[]>(() => getStoredExternalSpeakers());
+  const [newExtName, setNewExtName] = useState('');
+  const [newExtRankTitle, setNewExtRankTitle] = useState('');
+  const [newExtInstitution, setNewExtInstitution] = useState('');
+  const [newExtExpertise, setNewExtExpertise] = useState('');
+  const [newExtSubject, setNewExtSubject] = useState('');
+
+  // Local selected lecturer for hyperlink inspection
+  const [activeSelectedLecturerId, setActiveSelectedLecturerId] = useState<number | null>(focusedLecturerId || null);
+
+  useEffect(() => {
+    if (focusedLecturerId) {
+      setActiveSelectedLecturerId(focusedLecturerId);
+      if (focusedLecturerId >= 900) {
+        setSubTab('external');
+      }
+    }
+  }, [focusedLecturerId]);
 
   // Preference management states
   const [preferencesMap, setPreferencesMap] = useState<Record<number, LecturerPreference>>(() => getStoredLecturerPreferences());
@@ -325,6 +357,50 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
   const workloadSummary: WorkloadDistributionSummary = useMemo(() => {
     return getWorkloadDistributionSummary(assignments);
   }, [assignments]);
+
+  // Focused Lecturer or External Speaker object
+  const focusedInternalLecturer = useMemo(() => {
+    if (!activeSelectedLecturerId || activeSelectedLecturerId >= 900) return null;
+    return LECTURERS_DATA.find(l => l.id === activeSelectedLecturerId) || null;
+  }, [activeSelectedLecturerId]);
+
+  const focusedExternalSpeaker = useMemo(() => {
+    if (!activeSelectedLecturerId || activeSelectedLecturerId < 900) return null;
+    return externalSpeakers.find(e => e.id === activeSelectedLecturerId) || null;
+  }, [activeSelectedLecturerId, externalSpeakers]);
+
+  const focusedAssignments = useMemo(() => {
+    if (!activeSelectedLecturerId) return [];
+    return assignments.filter(a => a.lecturerId === activeSelectedLecturerId);
+  }, [activeSelectedLecturerId, assignments]);
+
+  const handleAddExternalSpeakerDirectory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newExtName.trim() || !newExtInstitution.trim()) {
+      alert('Mohon lengkapi Nama Pemateri Eksternal dan Instansi Asal!');
+      return;
+    }
+    const nextId = Math.max(900, ...externalSpeakers.map(s => s.id)) + 1;
+    const created: ExternalSpeaker = {
+      id: nextId,
+      name: newExtName.trim(),
+      rankTitle: newExtRankTitle.trim() || 'Narasumber Ahli / Praktisi',
+      institution: newExtInstitution.trim(),
+      specialization: newExtExpertise.trim() || 'Spesialis Materi Khusus',
+      subjects: [newExtSubject.trim() || 'Materi Spesialis Eksternal'],
+      phone: `0811-9001-${nextId}`,
+      email: `narasumber.${nextId}@mitra.go.id`
+    };
+    saveExternalSpeaker(created);
+    setExternalSpeakers(getStoredExternalSpeakers());
+    setNewExtName('');
+    setNewExtRankTitle('');
+    setNewExtInstitution('');
+    setNewExtExpertise('');
+    setNewExtSubject('');
+    setActionSuccessNotice(`Pemateri Eksternal "${created.name}" (${created.institution}) berhasil ditambahkan ke direktori alokasi eksternal!`);
+    setTimeout(() => setActionSuccessNotice(null), 5000);
+  };
 
   // Filter lecturers for directory & workload view
   const filteredLecturerStats = useMemo(() => {
@@ -381,7 +457,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
       onApplyBalancedSchedule();
       setPreferencesMap(getStoredLecturerPreferences());
       setActionSuccessNotice(
-        `Distribusi Penugasan Berimbang Berbasis Pilihan WI berhasil dioptimasi! Seluruh 60 Widyaiswara mendapatkan kuota beban merata 2-3 Diklat, dengan tingkat keselarasan materi pilihan mencapai ${workloadSummary.preferenceAlignmentIndexPercent}% dan 0 benturan jadwal!`
+        `Distribusi Penugasan Berimbang Berbasis Pilihan WI berhasil dioptimasi! Seluruh 60 Widyaiswara (Satker Puspimjemenhan BPSDM Han Kemhan RI) + Alokasi Pemateri Eksternal mendapatkan jadwal selaras dengan 0 benturan jadwal!`
       );
       setTimeout(() => setActionSuccessNotice(null), 6500);
     }
@@ -412,21 +488,190 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
 
   return (
     <div className="space-y-6 pb-12">
+      {/* HYPERLINK DEEP-LINK SPOTLIGHT CARD: DATA LENGKAP WIDYAISWARA / PEMATERI TERPILIH */}
+      {(focusedInternalLecturer || focusedExternalSpeaker) && (
+        <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 text-white rounded-2xl p-6 border-2 border-amber-400 shadow-2xl relative overflow-hidden">
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-800">
+            <div className="flex items-start gap-4">
+              <img
+                src="/assets/aistudio/download_625c72b1.jpg"
+                alt="Logo Puspimjemenhan"
+                className="w-14 h-14 rounded-full object-cover border-2 border-amber-400 shrink-0 bg-white"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-slate-950">
+                    {focusedInternalLecturer ? `PROFIL DATA WIDYAISWARA #${focusedInternalLecturer.id}` : `PEMATERI EKSTERNAL #${focusedExternalSpeaker?.id}`}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    {focusedInternalLecturer ? `Satker: ${focusedInternalLecturer.department}` : `Instansi: ${focusedExternalSpeaker?.institution}`}
+                  </span>
+                  {focusedInternalLecturer && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">
+                      Widyaiswara Ahli {focusedInternalLecturer.grade} • {focusedInternalLecturer.category}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-xl sm:text-2xl font-black text-white">
+                  {focusedInternalLecturer ? focusedInternalLecturer.name : focusedExternalSpeaker?.name}
+                </h3>
+                <p className="text-xs text-amber-300 font-semibold mt-0.5">
+                  {focusedInternalLecturer 
+                    ? `${focusedInternalLecturer.rankTitle} • NIP/NRP: ${focusedInternalLecturer.nipNrp} • Satker: Puspimjemenhan BPSDM Han Kemhan RI`
+                    : `${focusedExternalSpeaker?.rankTitle} • Instansi Asal: ${focusedExternalSpeaker?.institution} (Di Luar Satker Puspimjemenhan)`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {focusedInternalLecturer && onOpenWiFormForLecturer && (
+                <button
+                  onClick={() => onOpenWiFormForLecturer(focusedInternalLecturer.id)}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Buka Form Identifikasi WI</span>
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  if (focusedInternalLecturer) {
+                    onOpenAssignModal(focusedInternalLecturer, undefined, false);
+                  } else {
+                    onOpenAssignModal(undefined, undefined, true);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Tugaskan Materi</span>
+              </button>
+              <button
+                onClick={() => {
+                  setActiveSelectedLecturerId(null);
+                  onClearFocusedLecturer?.();
+                }}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Tutup Detail</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-xs">
+            {/* Left: Competencies & Stated Preferences */}
+            <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2.5">
+              <div className="font-bold text-amber-300 uppercase tracking-wider text-[11px]">
+                Kompetensi &amp; Pilihan Materi Pengampu:
+              </div>
+              {focusedInternalLecturer ? (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {focusedInternalLecturer.subjects.map((s, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 text-[11px]">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                  {preferencesMap[focusedInternalLecturer.id] && (
+                    <div className="pt-2 border-t border-slate-700/80 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2 rounded bg-slate-900/90 border border-amber-500/30">
+                        <span className="text-[10px] text-amber-400 font-bold block">⭐ Prioritas 1:</span>
+                        <span className="text-white font-semibold">{preferencesMap[focusedInternalLecturer.id].primarySubject}</span>
+                      </div>
+                      <div className="p-2 rounded bg-slate-900/90 border border-blue-500/30">
+                        <span className="text-[10px] text-blue-400 font-bold block">⭐ Prioritas 2:</span>
+                        <span className="text-white font-semibold">{preferencesMap[focusedInternalLecturer.id].secondarySubject}</span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="text-slate-300">
+                    Bidang Keahlian: <strong className="text-white">{focusedExternalSpeaker?.specialization}</strong>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {focusedExternalSpeaker?.subjects.map((s, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 border border-amber-500/30 text-[11px]">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right: Active Teaching Assignments with Clickable Program Hyperlinks */}
+            <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">
+                  Daftar Penugasan Mengajar Aktif ({focusedAssignments.length} Sesi Diklat):
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Klik Diklat untuk Detail</span>
+              </div>
+              {focusedAssignments.length === 0 ? (
+                <div className="p-3 rounded-lg bg-slate-900/70 text-slate-400 italic text-xs">
+                  Belum ada penugasan aktif untuk personel ini.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {focusedAssignments.map(asg => (
+                    <div
+                      key={asg.id}
+                      className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => onSelectProgramById?.(asg.programId)}
+                          className="font-bold text-amber-300 hover:text-amber-200 hover:underline text-left flex items-center gap-1 truncate cursor-pointer"
+                        >
+                          <span>{asg.programName}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </button>
+                        <div className="text-[11px] text-white font-medium mt-0.5">
+                          Materi: {asg.subject}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          Jadwal: {asg.dateAssigned} • {asg.room || 'Kampus Puspimjemenhan'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header Banner */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                Puspimjemenhan BPSDM Han Kemhan RI TA 2027
-              </span>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900">
-                Manajemen Beban Mengajar Berimbang Widyaiswara
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/assets/aistudio/download_625c72b1.jpg"
+              alt="Logo Puspimjemenhan"
+              className="w-12 h-12 rounded-full object-cover border-2 border-amber-500 shadow-sm shrink-0"
+            />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                  Satker: Puspimjemenhan BPSDM Han Kemhan RI
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                  Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.
+                </span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+                Manajemen Beban Mengajar 60 Widyaiswara &amp; Alokasi Pemateri Eksternal
               </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Pengelolaan kuota mengajar 60 Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) serta Alokasi Pemateri Eksternal (di luar Satker) secara berimbang dan bebas benturan jadwal.
+              </p>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Pengelolaan kuota dan penugasan mengajar 60 Widyaiswara (Salemba No. 1 s.d. 21 &amp; Pondok Labu No. 23 s.d. 61) secara berimbang, transparan, dan terverifikasi bebas benturan jadwal (Zero Conflict).
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -449,11 +694,19 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             </button>
 
             <button
+              onClick={() => onOpenAssignModal(undefined, undefined, true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold text-xs transition shadow-sm cursor-pointer"
+            >
+              <Globe className="w-4 h-4 text-amber-400" />
+              <span>+ Alokasi Pemateri Eksternal</span>
+            </button>
+
+            <button
               onClick={() => onOpenAssignModal()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4 text-slate-950" />
-              <span>+ Buat Penugasan Manual</span>
+              <span>+ Buat Penugasan WI</span>
             </button>
           </div>
         </div>
@@ -485,9 +738,24 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             }`}
           >
             <Scale className="w-3.5 h-3.5 text-amber-400" />
-            <span>Keseimbangan Beban Mengajar (Workload Balancer)</span>
+            <span>Keseimbangan Beban 60 WI</span>
             <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-slate-950 font-bold">
               {workloadSummary.balanceIndexPercent}% Berimbang
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSubTab('external')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'external'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 text-amber-500" />
+            <span>Alokasi Pemateri Eksternal (Luar Satker)</span>
+            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-slate-950 font-bold">
+              {workloadSummary.totalExternalAssignments} Sesi
             </span>
           </button>
 
@@ -500,7 +768,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             }`}
           >
             <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-            <span>Pilihan Materi & Kompetensi WI</span>
+            <span>Pilihan Materi &amp; Kompetensi WI</span>
             <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500 text-white font-bold">
               {workloadSummary.preferenceAlignmentIndexPercent}% Selaras
             </span>
@@ -527,7 +795,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Matriks Penugasan (Matching Matrix)</span>
+            <span>Matriks Penugasan</span>
           </button>
 
           <button
@@ -769,9 +1037,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                       </div>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 text-sm mt-2 leading-tight">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSelectedLecturerId(stat.lecturerId);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="font-bold text-slate-900 hover:text-amber-700 hover:underline text-sm mt-2 leading-tight text-left block cursor-pointer"
+                    >
                       {stat.lecturerName}
-                    </h4>
+                    </button>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {stat.rankTitle}
                     </p>
@@ -1313,9 +1588,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                       </div>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 text-sm mt-2 leading-tight">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSelectedLecturerId(lec.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="font-bold text-slate-900 hover:text-amber-700 hover:underline text-sm mt-2 leading-tight text-left block cursor-pointer"
+                    >
                       {lec.name}
-                    </h4>
+                    </button>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {lec.rankTitle}
                     </p>
@@ -1450,16 +1732,194 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
         </div>
       )}
 
+      {/* SUBTAB: EXTERNAL SPEAKERS (ALOKASI PEMATERI EKSTERNAL LUAR SATKER PUSPIMJEMENHAN) */}
+      {subTab === 'external' && (
+        <div className="space-y-6">
+          {/* Top External Speakers Overview */}
+          <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/80 text-white rounded-2xl p-6 border border-amber-500/40 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="max-w-3xl">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-slate-950">
+                    KETENTUAN ALOKASI EKSTERNAL TA 2027
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-amber-300 border border-amber-500/30">
+                    Di Luar Satker Puspimjemenhan BPSDM Han Kemhan RI
+                  </span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-white">
+                  Direktori &amp; Alokasi Pemateri Eksternal (Narasumber Pakar / Praktisi K/L)
+                </h3>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Sesuai ketentuan penyelenggaraan Diklat Puspimjemenhan BPSDM Han Kemhan RI, mata pelatihan dengan spesifikasi teknis khusus (seperti Keamanan Siber BSSN, Pengadaan LKPP, Akreditasi LAN RI, Manajemen Keuangan Kemenkeu, Forensik Digital, Kesehatan Militer RSPAD, dan Geopolitik Lemhannas) diberikan <strong>Alokasi Pemateri Eksternal</strong> guna memperkaya substansi praktis peserta.
+                </p>
+              </div>
+              <button
+                onClick={() => onOpenAssignModal(undefined, undefined, true)}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Tugaskan Pemateri Eksternal ke Diklat</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Form to Add New External Speaker */}
+          <form onSubmit={handleAddExternalSpeakerDirectory} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-amber-600" />
+                  <span>Registrasi Pemateri Eksternal Baru (Di Luar Satker Puspimjemenhan BPSDM Han Kemhan RI)</span>
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Tambahkan narasumber/pakar dari instansi eksternal untuk dialokasikan pada mata pelatihan khusus.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-bold text-[11px]">
+                {externalSpeakers.length} Pemateri Eksternal Terdaftar
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <input
+                type="text"
+                required
+                placeholder="Nama Lengkap & Gelar *"
+                value={newExtName}
+                onChange={(e) => setNewExtName(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-medium"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Instansi / Satker Asal (Mis: BSSN, LAN RI) *"
+                value={newExtInstitution}
+                onChange={(e) => setNewExtInstitution(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-medium"
+              />
+              <input
+                type="text"
+                placeholder="Jabatan / Pangkat"
+                value={newExtRankTitle}
+                onChange={(e) => setNewExtRankTitle(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+              />
+              <input
+                type="text"
+                placeholder="Bidang Keahlian"
+                value={newExtExpertise}
+                onChange={(e) => setNewExtExpertise(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4 text-amber-400" />
+                <span>Tambah Pemateri Eksternal</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Grid of External Speakers & Their Active Allocations */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {externalSpeakers.map((ext) => {
+              const extAsgs = assignments.filter(a => a.lecturerId === ext.id || (a.isExternal && a.lecturerName === ext.name));
+              return (
+                <div
+                  key={ext.id}
+                  className="bg-white rounded-2xl border border-amber-200 p-5 shadow-sm hover:border-amber-400 transition flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                        EXT-{ext.id}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-amber-300">
+                        Pemateri Eksternal
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveSelectedLecturerId(ext.id)}
+                      className="font-bold text-slate-900 hover:text-amber-700 hover:underline text-sm mt-2 leading-tight text-left block cursor-pointer"
+                    >
+                      {ext.name}
+                    </button>
+                    <p className="text-xs text-slate-600 mt-0.5">{ext.rankTitle}</p>
+                    <p className="text-[11px] font-bold text-amber-800 mt-0.5">
+                      Instansi: {ext.institution}
+                    </p>
+
+                    <div className="mt-3 pt-2 border-t border-slate-100 text-xs">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Spesialisasi Materi:</span>
+                      <span className="text-slate-700 font-medium text-[11px]">{ext.specialization}</span>
+                    </div>
+
+                    <div className="mt-3 space-y-1.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                        Alokasi Mengajar Diklat ({extAsgs.length} Sesi):
+                      </span>
+                      {extAsgs.length === 0 ? (
+                        <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-400 italic">
+                          Belum dialokasikan pada sesi diklat.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {extAsgs.map(a => (
+                            <div key={a.id} className="p-2 rounded-lg bg-amber-50/60 border border-amber-200 text-[11px] flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectProgramById?.(a.programId)}
+                                  className="font-bold text-slate-900 hover:text-amber-700 hover:underline block truncate text-left cursor-pointer"
+                                >
+                                  {a.programName}
+                                </button>
+                                <span className="text-amber-900 font-medium block truncate">{a.subject}</span>
+                              </div>
+                              <button
+                                onClick={() => onRemoveAssignment(a.id)}
+                                className="text-slate-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                title="Hapus Alokasi"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-[10px] font-semibold text-slate-500">Luar Satker Puspimjemenhan</span>
+                    <button
+                      onClick={() => onOpenAssignModal(undefined, undefined, true)}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+                    >
+                      + Alokasikan Materi
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* SUBTAB: ACTIVE ASSIGNMENTS & CONFLICT INSPECTOR */}
       {subTab === 'assignments' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div>
               <h3 className="font-bold text-slate-900 text-base">
-                Daftar Penugasan Aktif Widyaiswara TA 2027
+                Daftar Penugasan Aktif Widyaiswara Internal &amp; Pemateri Eksternal TA 2027
               </h3>
               <p className="text-xs text-slate-500">
-                Surat dan jadwal penugasan mengampu materi pelatihan di Kampus Badiklat Kemhan Salemba & Pondok Labu.
+                Klik pada nama Widyaiswara atau Program Pelatihan (Hyperlink) untuk membuka detail data lengkapnya.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1470,10 +1930,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 ⚡ Auto-Balance
               </button>
               <button
+                onClick={() => onOpenAssignModal(undefined, undefined, true)}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+              >
+                + Alokasi Eksternal
+              </button>
+              <button
                 onClick={() => onOpenAssignModal()}
                 className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer"
               >
-                + Penugasan Baru
+                + Penugasan WI
               </button>
             </div>
           </div>
@@ -1482,7 +1948,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              <strong>Validasi Tunggal Materi Aktif:</strong> Setiap mata pelatihan pada diklat yang sama hanya diampu oleh 1 (satu) Widyaiswara penanggung jawab. Penambahan pada materi yang telah terisi otomatis <strong>ditolak sistem</strong>.
+              <strong>Validasi Tunggal Materi Aktif:</strong> Setiap kode mata pelatihan (<code>No Diklat_No Materi</code>) hanya diampu oleh 1 pengampu penanggung jawab (baik WI Internal Satker Puspimjemenhan BPSDM Han Kemhan RI maupun Pemateri Eksternal).
             </span>
           </div>
 
@@ -1491,15 +1957,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
               <thead>
                 <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                   <th className="p-3">No. / ID</th>
-                  <th className="p-3">Nama Widyaiswara</th>
-                  <th className="p-3">Program Pelatihan</th>
-                  <th className="p-3">Mata Pelatihan Diampu</th>
+                  <th className="p-3">Nama Pengampu (Klik Hyperlink)</th>
+                  <th className="p-3">Satker / Instansi</th>
+                  <th className="p-3">Program Pelatihan (Klik Hyperlink)</th>
+                  <th className="p-3">Kode &amp; Mata Pelatihan Diampu</th>
                   <th className="p-3">Ruang / Jadwal</th>
                   <th className="p-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {assignments.map((asg, idx) => {
+                {assignments.map((asg) => {
                   const hasConflict = conflicts.some(c => c.lecturerId === asg.lecturerId);
 
                   return (
@@ -1510,11 +1977,37 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                       <td className="p-3 font-semibold text-slate-900">
                         <div className="flex items-center gap-1.5">
                           {hasConflict && <AlertTriangle className="w-3.5 h-3.5 text-red-600" />}
-                          <span>{asg.lecturerName}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSelectedLecturerId(asg.lecturerId);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="text-blue-700 hover:text-amber-700 hover:underline font-bold text-left cursor-pointer"
+                          >
+                            {asg.lecturerName}
+                          </button>
                         </div>
                       </td>
+                      <td className="p-3">
+                        {asg.isExternal ? (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] border border-amber-300">
+                            Eksternal: {asg.externalInstitution || 'Mitra K/L'}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-600 font-medium">
+                            Puspimjemenhan BPSDM Han Kemhan RI
+                          </span>
+                        )}
+                      </td>
                       <td className="p-3 text-slate-800">
-                        {asg.programName}
+                        <button
+                          type="button"
+                          onClick={() => onSelectProgramById?.(asg.programId)}
+                          className="text-slate-900 hover:text-amber-700 hover:underline font-semibold text-left cursor-pointer"
+                        >
+                          {asg.programName}
+                        </button>
                       </td>
                       <td className="p-3 font-medium text-amber-800">
                         {asg.subject}

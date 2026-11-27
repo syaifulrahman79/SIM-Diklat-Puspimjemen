@@ -12,10 +12,11 @@ import {
   Sparkles,
   Search,
   ClipboardList,
-  Printer
+  Printer,
+  Clock
 } from 'lucide-react';
 
-export type ActiveTab = 'dashboard' | 'catalog' | 'eligibility' | 'wi-form' | 'lecturers' | 'schedule' | 'ai-assistant' | 'registration';
+export type ActiveTab = 'dashboard' | 'catalog' | 'rundown' | 'eligibility' | 'wi-form' | 'lecturers' | 'schedule' | 'ai-assistant' | 'registration';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -41,15 +42,15 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <span>KEMENTERIAN PERTAHANAN REPUBLIK INDONESIA</span>
             <span className="text-slate-600">|</span>
-            <span className="text-amber-400 font-semibold">BPSDM PERTAHANAN</span>
+            <span className="text-amber-400 font-semibold">PUSPIMJEMENHAN BPSDM HAN KEMHAN RI</span>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-slate-400 text-[11px]">
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
-              <Award className="w-3 h-3 text-amber-400" />
-              <span>Plt. Kapuspimjemenhan: <strong className="text-white font-semibold">Laksma TNI Anis Rusdiyono</strong></span>
+            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
+              <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Plt. Kapuspimjemenhan: <strong className="text-white font-semibold">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</strong></span>
             </div>
             <span className="hidden md:flex items-center gap-1">
-              <Building2 className="w-3.5 h-3.5 text-amber-400" /> Salemba & Pondok Labu
+              <Building2 className="w-3.5 h-3.5 text-amber-400" /> Salemba &amp; Pondok Labu
             </span>
             <span className="bg-slate-800 text-amber-300 px-2 py-0.5 rounded border border-amber-500/30 font-mono">
               TA 2027
@@ -62,10 +63,12 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center space-x-3.5 cursor-pointer" onClick={() => setActiveTab('dashboard')}>
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 p-0.5 shadow-lg shadow-amber-500/20 flex items-center justify-center">
-              <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                <Shield className="w-6 h-6 text-amber-400" />
-              </div>
+            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-lg shadow-amber-500/20 flex items-center justify-center shrink-0 overflow-hidden">
+              <img 
+                src="/assets/aistudio/download_625c72b1.jpg" 
+                alt="Logo Puspimjemenhan BPSDM Han Kemhan RI" 
+                className="w-full h-full object-cover rounded-full bg-slate-950"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -73,11 +76,11 @@ export const Header: React.FC<HeaderProps> = ({
                   SIM-DIKLAT <span className="text-amber-400 font-extrabold">PUSPIMJEMENHAN</span>
                 </h1>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 bg-amber-500/10 text-amber-300 rounded border border-amber-500/30">
-                  Resmi TA 2027
+                  BPSDM Han Kemhan RI
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Pusat Kepemimpinan dan Manajemen Pertahanan • 43 Program Pelatihan & 60 Widyaiswara
+                Pusat Kepemimpinan dan Manajemen Pertahanan • 43 Program Diklat, 60 WI &amp; Pemateri Eksternal
               </p>
             </div>
           </div>
@@ -100,10 +103,10 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={onOpenSearch}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700/90 border border-slate-700 text-slate-300 text-xs transition group cursor-pointer shadow-xs"
-                title="Pencarian Cerdas (Ctrl + K)"
+                title="Pencarian Cerdas Hyperlink (Ctrl + K)"
               >
                 <Search className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition" />
-                <span className="hidden md:inline text-slate-300 group-hover:text-white">Cari diklat, widyaiswara...</span>
+                <span className="hidden md:inline text-slate-300 group-hover:text-white">Cari widyaiswara, diklat, menu...</span>
                 <span className="md:hidden">Cari</span>
                 <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-slate-900 border border-slate-700 text-slate-400 font-mono">
                   Ctrl K
@@ -161,8 +164,23 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('rundown')}
+            className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
+              activeTab === 'rundown'
+                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Clock className="w-4 h-4 text-amber-400" />
+            <span>Susun Rundown Otomatis</span>
+            <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
+              Baru
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('catalog')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'catalog'
                 ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -173,8 +191,23 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('lecturers')}
+            className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
+              activeTab === 'lecturers'
+                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Direktori WI &amp; Pemateri Eksternal</span>
+            {conflictCount > 0 && (
+              <span className="w-2 h-2 rounded-full bg-red-500"></span>
+            )}
+          </button>
+
+          <button
             onClick={() => setActiveTab('eligibility')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'eligibility'
                 ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -182,21 +215,6 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>Uji Kelayakan (Eligibility)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('lecturers')}
-            className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all ${
-              activeTab === 'lecturers'
-                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Direktori Widyaiswara (Salemba)</span>
-            {conflictCount > 0 && (
-              <span className="w-2 h-2 rounded-full bg-red-500"></span>
-            )}
           </button>
 
           <button

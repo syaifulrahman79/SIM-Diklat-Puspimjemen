@@ -17,7 +17,8 @@ import { RegistrationSimView } from './components/RegistrationSimView.tsx';
 import { OfficialPrintModal, PrintDocumentType } from './components/OfficialPrintModal.tsx';
 import { GlobalSearchModal } from './components/GlobalSearchModal.tsx';
 import { WiIdentificationFormView } from './components/WiIdentificationFormView.tsx';
-import { TrainingProgram } from './data/programsData.ts';
+import { RundownAcaraView } from './components/RundownAcaraView.tsx';
+import { TrainingProgram, TRAINING_PROGRAMS } from './data/programsData.ts';
 import { Lecturer } from './data/lecturersData.ts';
 import { 
   getStoredAssignments, 
@@ -27,12 +28,16 @@ import {
   getWorkloadDistributionSummary,
   AssignmentRecord 
 } from './data/assignmentStore.ts';
-import { Shield, Building, Phone, Mail, Award, CheckCircle } from 'lucide-react';
+import { Building, Award } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [selectedProgram, setSelectedProgram] = useState<TrainingProgram | null>(null);
   const [presetProgramForEligibility, setPresetProgramForEligibility] = useState<TrainingProgram | null>(null);
+
+  // Hyperlink navigation states
+  const [focusedLecturerId, setFocusedLecturerId] = useState<number | null>(null);
+  const [rundownProgram, setRundownProgram] = useState<TrainingProgram | null>(null);
 
   // Global Omnibar Search modal state
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -55,7 +60,7 @@ export default function App() {
 
   // Assignment Modal
   const [assignModalOpen, setAssignModalOpen] = useState(false);
-  const [assignTarget, setAssignTarget] = useState<{ lecturer?: Lecturer; program?: TrainingProgram }>({});
+  const [assignTarget, setAssignTarget] = useState<{ lecturer?: Lecturer; program?: TrainingProgram; isExternal?: boolean }>({});
 
   // Print modal state
   const [printModalState, setPrintModalState] = useState<{
@@ -71,13 +76,26 @@ export default function App() {
     type: 'syllabus'
   });
 
-  const handleOpenAssignModal = (lecturer?: Lecturer, program?: TrainingProgram) => {
-    setAssignTarget({ lecturer, program });
+  const handleOpenAssignModal = (lecturer?: Lecturer, program?: TrainingProgram, isExternal?: boolean) => {
+    setAssignTarget({ lecturer, program, isExternal });
     setAssignModalOpen(true);
   };
 
+  // Hyperlink navigation handler for Widyaiswara or External Speaker
+  const handleNavigateToLecturer = (lecturerId: number, destination: 'lecturers' | 'wi-form' = 'lecturers') => {
+    setFocusedLecturerId(lecturerId);
+    setActiveTab(destination);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Hyperlink navigation handler for Rundown Acara
+  const handleOpenRundownForProgram = (prog: TrainingProgram) => {
+    setRundownProgram(prog);
+    setActiveTab('rundown');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSaveAssignment = (newRecord: AssignmentRecord) => {
-    // Strict validation: do not allow duplicate assignment for the same subject in the same program
     const duplicate = assignments.find(
       a => a.programId === newRecord.programId && 
            a.subject.trim().toLowerCase() === newRecord.subject.trim().toLowerCase()
@@ -182,11 +200,22 @@ export default function App() {
         {activeTab === 'wi-form' && (
           <WiIdentificationFormView 
             assignments={assignments}
+            initialLecturerId={focusedLecturerId}
             onAssignmentsUpdated={(newAsgs) => {
               setAssignments(newAsgs);
             }}
             onOpenPrintModal={handleOpenWiPrintModal}
             onSelectProgram={setSelectedProgram}
+            onSelectLecturerProfile={(lecId) => handleNavigateToLecturer(lecId, 'lecturers')}
+          />
+        )}
+
+        {activeTab === 'rundown' && (
+          <RundownAcaraView 
+            assignments={assignments}
+            initialProgram={rundownProgram}
+            onNavigateToLecturer={(lecId) => handleNavigateToLecturer(lecId, 'lecturers')}
+            onSelectProgramDetail={(prog) => setSelectedProgram(prog)}
           />
         )}
 
@@ -209,13 +238,17 @@ export default function App() {
           <LecturersView 
             assignments={assignments}
             conflicts={conflicts}
+            focusedLecturerId={focusedLecturerId}
+            onClearFocusedLecturer={() => setFocusedLecturerId(null)}
             onOpenAssignModal={handleOpenAssignModal}
             onRemoveAssignment={handleRemoveAssignment}
             onApplyBalancedSchedule={handleApplyBalancedSchedule}
             onPrintWorkloadReport={handlePrintWorkloadReport}
             onSelectProgramById={(id) => {
-              // optional
+              const p = TRAINING_PROGRAMS.find(prog => prog.id === id);
+              if (p) setSelectedProgram(p);
             }}
+            onOpenWiFormForLecturer={(lecId) => handleNavigateToLecturer(lecId, 'wi-form')}
           />
         )}
 
@@ -241,8 +274,10 @@ export default function App() {
         program={selectedProgram}
         onClose={() => setSelectedProgram(null)}
         onCheckEligibility={handleCheckEligibilityForProgram}
-        onOpenAssignLecturer={(prog) => handleOpenAssignModal(undefined, prog)}
+        onOpenAssignLecturer={(prog, isExt) => handleOpenAssignModal(undefined, prog, isExt)}
         onPrintSyllabus={handlePrintSyllabus}
+        onSelectLecturer={(lecId) => handleNavigateToLecturer(lecId, 'lecturers')}
+        onOpenRundownForProgram={handleOpenRundownForProgram}
       />
 
       {/* Assignment Modal */}
@@ -250,6 +285,7 @@ export default function App() {
         <AssignmentModal 
           initialLecturer={assignTarget.lecturer}
           initialProgram={assignTarget.program}
+          initialIsExternal={assignTarget.isExternal}
           onClose={() => setAssignModalOpen(false)}
           onSaveAssignment={handleSaveAssignment}
           onReassignAssignment={handleReassignAssignment}
@@ -269,7 +305,7 @@ export default function App() {
         />
       )}
 
-      {/* Global Command / Omnibar Search Modal */}
+      {/* Global Command / Omnibar Search Modal with Hyperlink Deep-Linking */}
       <GlobalSearchModal 
         isOpen={searchModalOpen}
         onClose={() => setSearchModalOpen(false)}
@@ -279,21 +315,30 @@ export default function App() {
         onNavigateToTab={(tab) => {
           setActiveTab(tab);
         }}
+        onSelectLecturer={(lecId, destination) => {
+          handleNavigateToLecturer(lecId, destination || 'lecturers');
+        }}
+        onOpenRundownForProgram={(prog) => {
+          handleOpenRundownForProgram(prog);
+        }}
       />
 
       {/* Footer */}
       <footer className="bg-slate-900 text-white border-t border-slate-800 py-8 px-4 sm:px-6 mt-auto">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-400">
-          <div className="flex items-center space-x-3 text-left">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Shield className="w-5 h-5" />
-            </div>
+          <div className="flex items-center space-x-3.5 text-left">
+            <img
+              src="/assets/aistudio/download_625c72b1.jpg"
+              alt="Logo Puspimjemenhan BPSDM Han Kemhan RI"
+              className="w-11 h-11 rounded-full object-cover border-2 border-amber-400 bg-white shrink-0"
+            />
             <div>
-              <p className="font-bold text-slate-200 text-sm">
-                SIM-DIKLAT PUSPIMJEMENHAN BADIKLAT KEMHAN RI
+              <p className="font-bold text-slate-100 text-sm">
+                SIM-DIKLAT PUSPIMJEMENHAN BPSDM HAN KEMHAN RI
               </p>
-              <p className="text-slate-400 text-xs">
-                Pusat Kepemimpinan dan Manajemen Pertahanan • Tahun Anggaran 2027
+              <p className="text-amber-300 text-xs font-semibold flex items-center gap-1.5 mt-0.5">
+                <Award className="w-3.5 h-3.5 text-amber-400" />
+                <span>Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</span>
               </p>
             </div>
           </div>
@@ -310,7 +355,7 @@ export default function App() {
           </div>
 
           <div className="text-[11px] text-slate-500 text-center md:text-right">
-            © 2027 Kementerian Pertahanan Republik Indonesia. All rights reserved.
+            © 2027 Puspimjemenhan BPSDM Han Kemhan RI. All rights reserved.
           </div>
         </div>
       </footer>

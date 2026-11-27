@@ -28,8 +28,10 @@ interface ProgramDetailModalProps {
   program: TrainingProgram | null;
   onClose: () => void;
   onCheckEligibility: (program: TrainingProgram) => void;
-  onOpenAssignLecturer: (program: TrainingProgram) => void;
+  onOpenAssignLecturer: (program: TrainingProgram, isExternal?: boolean) => void;
   onPrintSyllabus: (program: TrainingProgram) => void;
+  onSelectLecturer?: (lecturerId: number) => void;
+  onOpenRundownForProgram?: (program: TrainingProgram) => void;
 }
 
 export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
@@ -37,7 +39,9 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
   onClose,
   onCheckEligibility,
   onOpenAssignLecturer,
-  onPrintSyllabus
+  onPrintSyllabus,
+  onSelectLecturer,
+  onOpenRundownForProgram
 }) => {
   if (!program) return null;
 
@@ -276,19 +280,25 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                       <span>Tim Pengampu Resmi TA 2027 (Azas Keberimbangan TNI & Sipil)</span>
                     </h4>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Kolaborasi instruktur Militer (TNI) & Sipil (PNS Kemhan) sesuai arahan Plt. Kapuspimjemenhan
+                      Kolaborasi instruktur Militer (TNI), Sipil (PNS), &amp; Pemateri Eksternal • Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                       <Shield className="w-3.5 h-3.5 text-emerald-400" />
                       <span>{bal.statusLabel}</span>
                     </span>
                     <button
-                      onClick={() => onOpenAssignLecturer(program)}
+                      onClick={() => onOpenAssignLecturer(program, false)}
                       className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer"
                     >
-                      + Kelola Penugasan
+                      + Penugasan WI
+                    </button>
+                    <button
+                      onClick={() => onOpenAssignLecturer(program, true)}
+                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold text-xs transition cursor-pointer"
+                    >
+                      + Pemateri Eksternal
                     </button>
                   </div>
                 </div>
@@ -301,7 +311,7 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                         <span className="w-2 h-2 rounded-full bg-blue-400"></span>
                         Unsur Militer (TNI): {bal.tniCount} Orang
                       </span>
-                      <span className="text-[10px] text-blue-200/70 font-mono">Kepemimpinan & Doktrin Pertahanan</span>
+                      <span className="text-[10px] text-blue-200/70 font-mono">Satker: Puspimjemenhan</span>
                     </div>
 
                     {bal.tniInstructors.length > 0 ? (
@@ -309,10 +319,20 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                         {bal.tniInstructors.map((ins, idx) => (
                           <div key={idx} className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-700 text-xs space-y-0.5">
                             <div className="flex items-start justify-between gap-1">
-                              <span className="font-bold text-white leading-tight">{ins.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onSelectLecturer?.(ins.id);
+                                }}
+                                className="font-bold text-amber-300 hover:text-amber-200 hover:underline leading-tight text-left cursor-pointer"
+                                title="Klik Hyperlink untuk membuka profil data Widyaiswara ini"
+                              >
+                                {ins.name}
+                              </button>
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-blue-900/50 text-blue-300 border border-blue-700/50 shrink-0 font-medium">TNI</span>
                             </div>
-                            <div className="text-[11px] text-slate-400">{ins.rankTitle}</div>
+                            <div className="text-[11px] text-slate-400">{ins.rankTitle} • Puspimjemenhan BPSDM Han Kemhan RI</div>
                             <div className="text-[11px] text-amber-300 font-medium pt-1 border-t border-slate-800/80 mt-1 flex items-center gap-1">
                               <BookOpen className="w-3 h-3 text-amber-400 shrink-0" />
                               <span className="line-clamp-1">{ins.subject}</span>
@@ -332,7 +352,7 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                         <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                         Unsur Sipil (PNS Kemhan): {bal.sipilCount} Orang
                       </span>
-                      <span className="text-[10px] text-emerald-200/70 font-mono">Manajemen & Regulasi ASN</span>
+                      <span className="text-[10px] text-emerald-200/70 font-mono">Satker: Puspimjemenhan</span>
                     </div>
 
                     {bal.sipilInstructors.length > 0 ? (
@@ -340,10 +360,20 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                         {bal.sipilInstructors.map((ins, idx) => (
                           <div key={idx} className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-700 text-xs space-y-0.5">
                             <div className="flex items-start justify-between gap-1">
-                              <span className="font-bold text-white leading-tight">{ins.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onSelectLecturer?.(ins.id);
+                                }}
+                                className="font-bold text-emerald-300 hover:text-emerald-200 hover:underline leading-tight text-left cursor-pointer"
+                                title="Klik Hyperlink untuk membuka profil data Widyaiswara ini"
+                              >
+                                {ins.name}
+                              </button>
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50 shrink-0 font-medium">PNS</span>
                             </div>
-                            <div className="text-[11px] text-slate-400">{ins.rankTitle}</div>
+                            <div className="text-[11px] text-slate-400">{ins.rankTitle} • Puspimjemenhan BPSDM Han Kemhan RI</div>
                             <div className="text-[11px] text-emerald-300 font-medium pt-1 border-t border-slate-800/80 mt-1 flex items-center gap-1">
                               <BookOpen className="w-3 h-3 text-emerald-400 shrink-0" />
                               <span className="line-clamp-1">{ins.subject}</span>
@@ -357,10 +387,39 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                   </div>
                 </div>
 
+                {/* Alokasi Pemateri Eksternal (Luar Satker) */}
+                {bal.externalInstructors && bal.externalInstructors.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-amber-300">
+                        Alokasi Pemateri Eksternal (Di Luar Satker Puspimjemenhan BPSDM Han Kemhan RI): {bal.externalCount} Narasumber
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {bal.externalInstructors.map((ext, eIdx) => (
+                        <div key={eIdx} className="p-2.5 rounded-lg bg-slate-900 border border-amber-500/30 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onSelectLecturer?.(ext.id);
+                            }}
+                            className="font-bold text-amber-300 hover:underline text-left cursor-pointer"
+                          >
+                            {ext.name}
+                          </button>
+                          <div className="text-[10px] text-slate-300">Instansi: <strong>{ext.institution}</strong> ({ext.rankTitle})</div>
+                          <div className="text-[11px] text-white font-medium mt-1">Materi: {ext.subject}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Additional relevant candidates */}
                 <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
                   <span>Widyaiswara cadangan/kompeten lainnya: {relevantLecturers.slice(0, 3).map(w => w.name).join(', ')}</span>
-                  <span className="text-slate-500 font-mono">Standar Diklat Salemba & Pondok Labu</span>
+                  <span className="text-slate-500 font-mono">Satker: Puspimjemenhan BPSDM Han Kemhan RI</span>
                 </div>
               </div>
             );
@@ -369,7 +428,7 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
 
         {/* Modal Footer */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => onPrintSyllabus(program)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-300 transition cursor-pointer"
@@ -377,6 +436,18 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
               <Printer className="w-4 h-4" />
               <span>Cetak Silabus Resmi</span>
             </button>
+            {onOpenRundownForProgram && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenRundownForProgram(program);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold border border-slate-700 transition cursor-pointer"
+              >
+                <Clock className="w-4 h-4 text-amber-400" />
+                <span>Susun Rundown Otomatis Diklat Ini</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

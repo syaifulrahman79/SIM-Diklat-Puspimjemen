@@ -46,7 +46,7 @@ export interface Lecturer {
   preferences?: LecturerPreference;
 }
 
-// Helper untuk mengambil seluruh mata pelatihan dalam suatu program diklat
+// Helper untuk mengambil seluruh mata pelatihan dalam suatu program diklat (terurut kode XX_YY)
 export function getProgramSubjects(program: TrainingProgram): string[] {
   const list: string[] = [];
   const add = (items?: string[]) => {
@@ -59,11 +59,11 @@ export function getProgramSubjects(program: TrainingProgram): string[] {
       });
     }
   };
-  add(program.curriculum.core);
   add(program.curriculum.basic);
+  add(program.curriculum.core);
   add(program.curriculum.supporting);
   add(program.curriculum.others);
-  return list;
+  return list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
 // 60 Widyaiswara & APN Puspimjemenhan BPSDM Han Kemhan (Official Update 2026/2027)
@@ -78,7 +78,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Arh (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kepemimpinan & Strategi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523101",
     phone: "0812-1001-0001",
     email: "novi.setiana@kemhan.go.id",
@@ -92,7 +92,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kepemimpinan Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523102",
     phone: "0812-1001-0002",
     email: "toto.gunarto@kemhan.go.id",
@@ -106,7 +106,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Arh (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Taktik & Doktrin Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523103",
     phone: "0812-1001-0003",
     email: "saiful.widjawanto@kemhan.go.id",
@@ -120,7 +120,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kejuangan & Bela Negara",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523104",
     phone: "0812-1001-0004",
     email: "ady.surya@kemhan.go.id",
@@ -134,7 +134,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Pas (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pertahanan Udara & Operasi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523105",
     phone: "0812-1001-0005",
     email: "syamsul.hilal@kemhan.go.id",
@@ -148,7 +148,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Sus (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Teknologi & Siber Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523106",
     phone: "0812-1001-0006",
     email: "taufik.sus@kemhan.go.id",
@@ -162,7 +162,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (S) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Logistik & Keuangan Matra Laut",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523107",
     phone: "0812-1001-0007",
     email: "dawinto.al@kemhan.go.id",
@@ -176,7 +176,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cke (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Komunikasi & Elektronika Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523108",
     phone: "0812-1001-0008",
     email: "dwi.agus@kemhan.go.id",
@@ -190,7 +190,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (KH) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Khusus Maritim & Hukum Laut",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523109",
     phone: "0812-1001-0009",
     email: "donny.george@kemhan.go.id",
@@ -204,7 +204,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (S/W) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Administrasi Keuangan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523110",
     phone: "0812-1001-0010",
     email: "dwi.soesilawati@kemhan.go.id",
@@ -218,7 +218,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Caj (K) (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Ajudan Jenderal & Personel",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523111",
     phone: "0812-1001-0011",
     email: "sri.iswati@kemhan.go.id",
@@ -232,7 +232,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cba (K) (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pembekalan & Angkutan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523112",
     phone: "0812-1001-0012",
     email: "lili.febriyanty@kemhan.go.id",
@@ -246,7 +246,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cke (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Peperangan Elektronika & Komunikasi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523113",
     phone: "0812-1001-0013",
     email: "arif.yudi@kemhan.go.id",
@@ -260,7 +260,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (S) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Riset Manajemen Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523114",
     phone: "0812-1001-0014",
     email: "rademtus.suryoko@kemhan.go.id",
@@ -274,7 +274,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Pembina Muda Tk. IV/c (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Madya",
-    department: "Departemen Kebijakan Publik & Reformasi Birokrasi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 196805121994031001",
     phone: "0812-1001-0015",
     email: "suhendra@kemhan.go.id",
@@ -288,7 +288,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Pembina Tk. IV/a (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Madya",
-    department: "Departemen Metodologi Pembelajaran & TOT",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 197108151996031002",
     phone: "0812-1001-0016",
     email: "hari.widodo@kemhan.go.id",
@@ -302,7 +302,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penata Tk. I - III/d (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Manajemen Kepegawaian ASN",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 197904122002121003",
     phone: "0812-1001-0017",
     email: "sutikno@kemhan.go.id",
@@ -316,7 +316,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penata Tk. I - III/d (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Sistem Informasi Manajemen",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 198207182006041004",
     phone: "0812-1001-0018",
     email: "afriyanto@kemhan.go.id",
@@ -330,7 +330,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penata Tk. I - III/d (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Akuntabilitas & Kinerja Instansi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 198103252005011005",
     phone: "0812-1001-0019",
     email: "asep.ridwan@kemhan.go.id",
@@ -344,7 +344,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penata Tk. I - III/d (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Pengelolaan Keuangan & Aset",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 198402142008122006",
     phone: "0812-1001-0020",
     email: "lamsari.intan@kemhan.go.id",
@@ -358,7 +358,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penata Tk. I - III/d (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Hukum & Regulasi Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 198011202005022007",
     phone: "0812-1001-0021",
     email: "juwita.hukum@kemhan.go.id",
@@ -374,7 +374,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cpl (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Peralatan & Pemeliharaan Alutsista",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523123",
     phone: "0812-1002-0023",
     email: "alexander.cpl@kemhan.go.id",
@@ -388,7 +388,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Sus (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Komunikasi Publik Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523124",
     phone: "0812-1002-0024",
     email: "juni.kurniawati@kemhan.go.id",
@@ -402,7 +402,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Caj (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Mental Spiritual & Ideologi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523125",
     phone: "0812-1002-0025",
     email: "ahmad.sodiq@kemhan.go.id",
@@ -416,7 +416,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Strategi & Operasi Darat",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523126",
     phone: "0812-1002-0026",
     email: "pilon.simanjorang@kemhan.go.id",
@@ -430,7 +430,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (S) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Suplai & Perbekalan Laut",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523127",
     phone: "0812-1002-0027",
     email: "yocke.tondeas@kemhan.go.id",
@@ -444,7 +444,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pengkajian Doktrin Kejuangan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523128",
     phone: "0812-1002-0028",
     email: "agus.inf@kemhan.go.id",
@@ -458,7 +458,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Kal (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pembekalan Udara & Material",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523129",
     phone: "0812-1002-0029",
     email: "hasan.bisri@kemhan.go.id",
@@ -472,7 +472,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cke (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Komunikasi Taktis & Siber",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523130",
     phone: "0812-1002-0030",
     email: "henri.panggabean@kemhan.go.id",
@@ -486,7 +486,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kepemimpinan Teritorial",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523131",
     phone: "0812-1002-0031",
     email: "triono.prijo@kemhan.go.id",
@@ -500,7 +500,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pembinaan Jiwa Korsa & Disiplin",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523132",
     phone: "0812-1002-0032",
     email: "cok.harwinto@kemhan.go.id",
@@ -514,7 +514,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Tata Pamong Administrasi Militer",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523133",
     phone: "0812-1002-0033",
     email: "sugeng.purwiyono@kemhan.go.id",
@@ -528,7 +528,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (KH/W) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Khusus Hidro-Oseanografi & TI",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523134",
     phone: "0812-1002-0034",
     email: "niken.saraswati@kemhan.go.id",
@@ -542,7 +542,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Caj (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Pembinaan Personel & Karier",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523135",
     phone: "0812-1002-0035",
     email: "abdusy.syukur@kemhan.go.id",
@@ -556,7 +556,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Lek (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Radar & Penginderaan Udara",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523136",
     phone: "0812-1002-0036",
     email: "henri.farizal@kemhan.go.id",
@@ -570,7 +570,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Kal (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Manajemen Anggaran & Pengendalian",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523137",
     phone: "0812-1002-0037",
     email: "tjandra.ariwibowo@kemhan.go.id",
@@ -584,7 +584,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Sus (TNI AU)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Manajemen Strategis & Mutu",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523138",
     phone: "0812-1002-0038",
     email: "abdur.rahim@kemhan.go.id",
@@ -598,7 +598,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Kav (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Doktrin Kavaleri & Manuver",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523139",
     phone: "0812-1002-0039",
     email: "janpristiwandi@kemhan.go.id",
@@ -612,7 +612,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kebijakan Strategis Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523140",
     phone: "0812-1002-0040",
     email: "suparman.inf@kemhan.go.id",
@@ -626,7 +626,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cke (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Komunikasi & Jaringan Pertahanan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523141",
     phone: "0812-1002-0041",
     email: "ade.jaelani@kemhan.go.id",
@@ -640,7 +640,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Cku (K) (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Keuangan Angkatan Darat & Kemhan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523142",
     phone: "0812-1002-0042",
     email: "leni.hendriani@kemhan.go.id",
@@ -654,7 +654,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Caj (K) (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Kurikulum Pendidikan Militer",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523143",
     phone: "0812-1002-0043",
     email: "muliani.caj@kemhan.go.id",
@@ -668,7 +668,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Kolonel Laut (T) (TNI AL)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Teknik Perkapalan & Alutsista Laut",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523144",
     phone: "0812-1002-0044",
     email: "erick.hendro@kemhan.go.id",
@@ -682,7 +682,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Letkol Cku (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Akuntansi & Pengawasan Keuangan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523145",
     phone: "0812-1002-0045",
     email: "andi.sunra@kemhan.go.id",
@@ -696,7 +696,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Letkol Inf (TNI AD)",
     category: "Militer",
     grade: "Madya",
-    department: "Departemen Akuntabilitas Kinerja Satuan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523146",
     phone: "0812-1002-0046",
     email: "dedi.haryanto@kemhan.go.id",
@@ -710,7 +710,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Letkol Inf (TNI AD)",
     category: "Militer",
     grade: "Muda",
-    department: "Departemen Hukum & Taktik Infanteri",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NRP 523147",
     phone: "0812-1002-0047",
     email: "darmaji.inf@kemhan.go.id",
@@ -724,7 +724,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Pembina Tk. IV/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Pengadaan Barang/Jasa Pemerintah",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 197405101999031008",
     phone: "0812-1002-0048",
     email: "rochman.apn@kemhan.go.id",
@@ -738,7 +738,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Pembina Tk. IV/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Regulasi Kontrak & Arbitrase PBJ",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 197509122000031009",
     phone: "0812-1002-0049",
     email: "sapto.m@kemhan.go.id",
@@ -752,7 +752,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Pembina Tk. IV/a (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Muda",
-    department: "Departemen Hukum Administrasi Negara & ASN",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 197608242001121010",
     phone: "0812-1002-0050",
     email: "ikhsan.hukum@kemhan.go.id",
@@ -766,7 +766,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Bahasa & Komunikasi Internasional",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199303122020122011",
     phone: "0812-1002-0051",
     email: "vidia.ulfa@kemhan.go.id",
@@ -780,7 +780,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Teknologi Pendidikan Terpadu",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199205162020122012",
     phone: "0812-1002-0052",
     email: "riani.tustia@kemhan.go.id",
@@ -794,7 +794,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Desain Instruksional & Asesmen",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199401182020122013",
     phone: "0812-1002-0053",
     email: "stefanis.anggelia@kemhan.go.id",
@@ -808,7 +808,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Psikologi Terapan & Perilaku",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199507202020122014",
     phone: "0812-1002-0054",
     email: "hanum.midya@kemhan.go.id",
@@ -822,7 +822,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Pembelajaran Blended Learning",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199109042020121015",
     phone: "0812-1002-0055",
     email: "hendra.komara@kemhan.go.id",
@@ -836,7 +836,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Evaluasi & Pengukuran Hasil Belajar",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199602282020122016",
     phone: "0812-1002-0056",
     email: "imtiyaz.fawaida@kemhan.go.id",
@@ -850,7 +850,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Media Kreatif & Infografis",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199511102020122017",
     phone: "0812-1002-0057",
     email: "novinda.parantika@kemhan.go.id",
@@ -864,7 +864,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Tata Kelola Penyelenggaraan Pelatihan",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199408152020122018",
     phone: "0812-1002-0058",
     email: "aulia.febliana@kemhan.go.id",
@@ -878,7 +878,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Pendidikan Lanjutan & Inovasi",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199312052020122019",
     phone: "0812-1002-0059",
     email: "wela.hasmaida@kemhan.go.id",
@@ -892,7 +892,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Multimedia & Edukasi Digital",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199208222020121020",
     phone: "0812-1002-0060",
     email: "eko.wahyono@kemhan.go.id",
@@ -906,7 +906,7 @@ export const LECTURERS_DATA: Lecturer[] = [
     rankTitle: "Penda Tk. I - III/b (PNS Kemhan)",
     category: "Sipil (PNS)",
     grade: "Pertama",
-    department: "Departemen Etika Profesi & Kepribadian ASN",
+    department: "Puspimjemenhan BPSDM Han Kemhan RI",
     nipNrp: "NIP 199504192020122021",
     phone: "0812-1002-0061",
     email: "daiatul.istiqomah@kemhan.go.id",
@@ -1027,7 +1027,7 @@ function createInitialDefaultPreferences(): Record<number, LecturerPreference> {
 
 export const DEFAULT_LECTURER_PREFERENCES: Record<number, LecturerPreference> = createInitialDefaultPreferences();
 
-const STORAGE_KEY_PREFERENCES = 'sim_diklat_lecturer_preferences_v8';
+const STORAGE_KEY_PREFERENCES = 'sim_diklat_lecturer_preferences_v9';
 
 export function getStoredLecturerPreferences(): Record<number, LecturerPreference> {
   if (typeof window === 'undefined') return DEFAULT_LECTURER_PREFERENCES;
@@ -1064,4 +1064,231 @@ export function resetDefaultLecturerPreferences(): Record<number, LecturerPrefer
     localStorage.setItem(STORAGE_KEY_PREFERENCES, JSON.stringify(DEFAULT_LECTURER_PREFERENCES));
   }
   return DEFAULT_LECTURER_PREFERENCES;
+}
+
+// ============================================================================
+// PEMATERI EKSTERNAL (DI LUAR SATKER PUSPIMJEMENHAN BPSDM HAN KEMHAN RI)
+// ============================================================================
+export interface ExternalSpeaker {
+  id: number; // >= 901
+  name: string;
+  rankTitle: string;
+  institution: string; // Satker / Instansi Asal di luar Puspimjemenhan BPSDM Han Kemhan RI
+  specialization: string;
+  subjects: string[];
+  phone: string;
+  email: string;
+}
+
+export const DEFAULT_EXTERNAL_SPEAKERS: ExternalSpeaker[] = [
+  {
+    id: 901,
+    name: "Brigjen TNI Dr. Ir. H. Pratama Wijaya, M.Sc.",
+    rankTitle: "Brigjen TNI / Pakar Keamanan Siber Nasional",
+    institution: "BSSN RI (Badan Siber dan Sandi Negara)",
+    specialization: "Cyber Defence, SOC Analyst, Kriptografi & Digital Forensik",
+    subjects: [
+      "16_04 - [Dasar Cyber Defence] Kriptografi, Pengantar Digital Forensik, CSIRT & Security Operations Center (SOC)",
+      "16_05 - [Junior Penetration Tester / JPT] Information Gathering, Vulnerability Assessment, Exploitation & Reporting",
+      "22_06 - Menganalisis Log pada Security Operations Center (SOC)",
+      "26_03 - Tanggapan Insiden Siber (Incident Response)"
+    ],
+    phone: "0811-9001-0901",
+    email: "pratama.wijaya@bssn.go.id"
+  },
+  {
+    id: 902,
+    name: "Prof. Dr. Agus Pramusinto, M.D.A.",
+    rankTitle: "Guru Besar Kebijakan Publik & Fasilitator Utama",
+    institution: "LAN RI (Lembaga Administrasi Negara)",
+    specialization: "Kebijakan Pelatihan Kepemimpinan (PKA/PKP), Latsar CPNS & Reformasi Birokrasi",
+    subjects: [
+      "07_02 - Ceramah Kebijakan PKP",
+      "12_02 - Ceramah Kebijakan PKA",
+      "13_02 - Kebijakan Pelatihan Dasar CPNS",
+      "15_06 - [Klasikal] Ceramah Isu Strategis, Integritas Pancasila, Manajemen Perubahan & Manajemen Kinerja Sektor Publik"
+    ],
+    phone: "0811-9001-0902",
+    email: "agus.pramusinto@lan.go.id"
+  },
+  {
+    id: 903,
+    name: "Dr. Hendrar Prihadi, S.E., M.M.",
+    rankTitle: "Narasumber Ahli Pengadaan Barang/Jasa Pemerintah",
+    institution: "LKPP RI (Lembaga Kebijakan Pengadaan Barang/Jasa Pemerintah)",
+    specialization: "Manajemen Pengadaan Barang/Jasa Pemerintah (PBJP Level-1) & Supply Chain",
+    subjects: [
+      "27_03 - [SBS Manajemen PBJP Level-1] Pengantar, Perencanaan, Pemilihan Penyedia & Pengelolaan Kontrak PBJP Level-1",
+      "27_07 - [SBS Aplikasi & Pendukung] Simulasi PBJP, Ujian Sertifikasi LKPP, SIMAN, Manajemen Risiko PBJ, Ceramah KPK/APIP"
+    ],
+    phone: "0811-9001-0903",
+    email: "hendrar.lkpp@lkpp.go.id"
+  },
+  {
+    id: 904,
+    name: "Kolonel Ckm dr. Budi Santoso, Sp.S., M.Kes.",
+    rankTitle: "Kolonel Ckm / Dokter Spesialis Neurologi & Kegawatdaruratan",
+    institution: "RSPAD Gatot Soebroto / Puskes TNI",
+    specialization: "Basic Neuro Life Support (BNLS), Emergency Nursing & K3 Rumah Sakit (K3RS)",
+    subjects: [
+      "04_06 - [Bidang Studi Inti] Tatalaksana Kedaruratan pada Pasien Stroke",
+      "04_10 - [Bidang Studi Inti] Tatalaksana Peningkatan Tekanan Intrakranial",
+      "19_02 - [Bidang Studi Inti] Penerapan Sistem Manajemen K3 di Fasyankes",
+      "28_04 - [Bidang Studi Inti] Bantuan Hidup Dasar (BHD)"
+    ],
+    phone: "0811-9001-0904",
+    email: "budi.santoso@rspadgs.mil.id"
+  },
+  {
+    id: 905,
+    name: "Drs. Suryo Utomo, M.B.T., Ak., CA.",
+    rankTitle: "Narasumber Ahli Perbendaharaan & Akuntansi Negara",
+    institution: "Kementerian Keuangan RI (Ditjen Perbendaharaan & DJKN)",
+    specialization: "SPAN, SAKTI, SAIBA, SIMAK BMN, SIMAN & Perbendaharaan Keuangan Negara",
+    subjects: [
+      "09_29 - [Bidang Studi Pendukung] Perbendaharaan Keuangan Negara, Moneter dan Perbankan",
+      "31_06 - [SBS Penatabukuan] Dasar-Dasar Akuntansi, Sistem Akuntansi Instansi (SAI), SAIBA & SIMAK BMN",
+      "32_02 - [SBS Manajemen Perbendaharaan] SPAN dan SAKTI, Pelaksanaan Anggaran Belanja Kemhan/TNI & RKA-KL/DIPA",
+      "38_06 - [SBS Aplikasi & Pendukung] Latihan Praktik Aplikasi Persediaan, SIMAK BMN & Sistem Informasi Manajemen Aset Negara (SIMAN)"
+    ],
+    phone: "0811-9001-0905",
+    email: "suryo.utomo@kemenkeu.go.id"
+  },
+  {
+    id: 906,
+    name: "Dr. Imam Gunawan, M.A.P.",
+    rankTitle: "Arsiparis Ahli Utama / Narasumber Kearsipan Nasional",
+    institution: "ANRI (Arsip Nasional Republik Indonesia)",
+    specialization: "Tata Kelola Arsip Dinamis, Arsip Statis, JRA & Pembinaan Fungsional Arsiparis",
+    subjects: [
+      "39_01 - [Bidang Studi Dasar] Kebijakan Kearsipan Nasional, Pengantar, Penyelenggaraan, Sejarah & Aspek Hukum Kearsipan",
+      "39_06 - [Arsip Elektronik & Pengawasan] Pengelolaan Arsip Elektronik, Alih Media Arsip, Pembinaan & Pengawasan Kearsipan"
+    ],
+    phone: "0811-9001-0906",
+    email: "imam.gunawan@anri.go.id"
+  },
+  {
+    id: 907,
+    name: "Dr. Eng. Imam Machdi, M.T.",
+    rankTitle: "Deputi Metodologi & Informasi Statistik",
+    institution: "BPS RI (Badan Pusat Statistik)",
+    specialization: "Satu Data Indonesia, Statistik Sektoral, GSBPM, Metadata (MS-Keg, MS-Var, MS-Ind)",
+    subjects: [
+      "25_01 - Kebijakan Statistik Sektoral dan Satu Data Indonesia",
+      "25_04 - Standar Data, Metadata, dan Kode Referensi",
+      "29_01 - Kebijakan Satu Data Indonesia dan Tata Kelola Statistik Sektoral",
+      "29_06 - Konsep dan Penerapan Standar Data Statistik (SDS)"
+    ],
+    phone: "0811-9001-0907",
+    email: "imam.machdi@bps.go.id"
+  },
+  {
+    id: 908,
+    name: "Drs. Haryomo Dwi Putranto, M.Hum.",
+    rankTitle: "Assessor SDM Aparatur Ahli Utama",
+    institution: "BKN RI (Badan Kepegawaian Negara)",
+    specialization: "Assessment Center, Jabatan Fungsional Assessor SDM Aparatur & Manajemen ASN",
+    subjects: [
+      "06_01 - [Bidang Studi Dasar] Kebijakan Manajemen ASN",
+      "06_06 - [Bidang Studi Inti] Pengantar Assessment Center dan Psikologi",
+      "36_03 - [Bidang Studi Inti] Pengantar Assessment Center dan Psikologi, Keterampilan Observasi & Review Kompetensi"
+    ],
+    phone: "0811-9001-0908",
+    email: "haryomo.putranto@bkn.go.id"
+  },
+  {
+    id: 909,
+    name: "Marsda TNI Ir. Teguh Purwanto, M.Han.",
+    rankTitle: "Marsda TNI / Tenaga Ahli Pengajar Bidang Geopolitik",
+    institution: "Lemhannas RI (Lembaga Ketahanan Nasional)",
+    specialization: "Geopolitik Global & Indo-Pasifik, Ketahanan Nasional & Wawasan Kebangsaan Eksekutif",
+    subjects: [
+      "02_06 - [Tema Geopolitik & Tannas] Konsep Dasar dan Teori Geopolitik",
+      "02_09 - [Tema Geopolitik & Tannas] Persaingan Kekuatan Besar dan Dinamika Kawasan Indo-Pasifik",
+      "34_03 - [Bidang Studi Inti] Manajemen Strategi Pertahanan, Manajemen Krisis dan Konflik"
+    ],
+    phone: "0811-9001-0909",
+    email: "teguh.purwanto@lemhannas.go.id"
+  },
+  {
+    id: 910,
+    name: "Dr. Muhammad Yusuf, Ak., M.M., CIA.",
+    rankTitle: "Auditor Utama / Pakar Manajemen Risiko & Akuntabilitas",
+    institution: "BPKP RI / Itjen Kemhan RI",
+    specialization: "Standar Audit APIP, Manajemen Risiko, SAKIP/LAKIP, TP/TGR & Anti Korupsi",
+    subjects: [
+      "09_31 - [Bidang Studi Pendukung] Standar Audit APIP & Tuntutan Perbendaharaan dan Tuntutan Ganti Rugi (TP/TGR)",
+      "40_03 - Analisis dan Penilaian Risiko (Risk Analysis & Evaluation)"
+    ],
+    phone: "0811-9001-0910",
+    email: "m.yusuf@bpkp.go.id"
+  },
+  {
+    id: 911,
+    name: "Dr. Ir. Cahyo Widodo, M.Kom.",
+    rankTitle: "Peneliti Ahli Utama Data Science & AI",
+    institution: "BRIN (Badan Riset dan Inovasi Nasional)",
+    specialization: "Machine Learning dengan R, Big Data Analytics, Metodologi Litbang & ORSA",
+    subjects: [
+      "10_16 - [SBS Perangkat Analisis] Operations Research System Analysis (ORSA)",
+      "37_04 - [Bidang Studi Inti] Audit IT, Sistem Informasi & Pengolahan Data",
+      "41_06 - [Bidang Studi Inti] Teknik-Teknik Machine Learning & Teknik-Teknik Lanjutan Machine Learning"
+    ],
+    phone: "0811-9001-0911",
+    email: "cahyo.widodo@brin.go.id"
+  },
+  {
+    id: 912,
+    name: "dr. Siti Nadia Tarmizi, M.Epid.",
+    rankTitle: "Narasumber Ahli Kegawatdaruratan Medis & Mutu RS",
+    institution: "Kementerian Kesehatan RI (Kemenkes)",
+    specialization: "Kebijakan Kemenkes Kegawatdaruratan, Etikolegal Keperawatan & K3 Fasyankes",
+    subjects: [
+      "04_01 - [Bidang Studi Dasar] Etikolegal Keperawatan",
+      "19_01 - [Bidang Studi Dasar] Bela Negara Hanneg, Etika & Perlindungan Hukum Nakes, Kebijakan K3 & Akreditasi",
+      "28_01 - [Bidang Studi Dasar] Kebijakan Kemenkes Kegawatdaruratan, PKB Perawat & Konsep Kegawatdaruratan"
+    ],
+    phone: "0811-9001-0912",
+    email: "siti.nadia@kemkes.go.id"
+  }
+];
+
+const STORAGE_KEY_EXTERNAL_SPEAKERS = 'sim_diklat_external_speakers_v1';
+
+export function getStoredExternalSpeakers(): ExternalSpeaker[] {
+  if (typeof window === 'undefined') return DEFAULT_EXTERNAL_SPEAKERS;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_EXTERNAL_SPEAKERS);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY_EXTERNAL_SPEAKERS, JSON.stringify(DEFAULT_EXTERNAL_SPEAKERS));
+      return DEFAULT_EXTERNAL_SPEAKERS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return DEFAULT_EXTERNAL_SPEAKERS;
+    }
+    return parsed;
+  } catch (e) {
+    console.error('Failed to read external speakers from storage', e);
+    return DEFAULT_EXTERNAL_SPEAKERS;
+  }
+}
+
+export function saveExternalSpeaker(speaker: Omit<ExternalSpeaker, 'id'> & { id?: number }): ExternalSpeaker {
+  const current = getStoredExternalSpeakers();
+  const nextId = speaker.id || (current.reduce((max, s) => Math.max(max, s.id), 900) + 1);
+  const newSpeaker: ExternalSpeaker = {
+    ...speaker,
+    id: nextId
+  };
+  const existingIdx = current.findIndex(s => s.id === nextId);
+  if (existingIdx >= 0) {
+    current[existingIdx] = newSpeaker;
+  } else {
+    current.push(newSpeaker);
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(STORAGE_KEY_EXTERNAL_SPEAKERS, JSON.stringify(current));
+  }
+  return newSpeaker;
 }
