@@ -9,17 +9,26 @@ import {
   resetDefaultLecturerPreferences,
   ExternalSpeaker,
   getStoredExternalSpeakers,
-  saveExternalSpeaker
+  saveExternalSpeaker,
+  JF_WI_GRADE_STANDARDS,
+  getWiGradeStandard,
+  classifySubjectForWiGrade,
+  evaluateSubjectSuitabilityForGrade
 } from '../data/lecturersData.ts';
 import { 
   AssignmentRecord, 
   ConflictAlert,
   getWorkloadDistributionSummary,
   WorkloadDistributionSummary,
-  LecturerWorkloadStats,
-  evaluateAssignmentPreference
+  evaluateAssignmentPreference,
+  getLecturerSyncAndOverloadRecommendation,
+  applyRecommendedChoicesToLecturerPreference,
+  saveAssignments,
+  getAssignmentEffectiveJp
 } from '../data/assignmentStore.ts';
 import { TrainingProgram, TRAINING_PROGRAMS } from '../data/programsData.ts';
+import { WorkloadEditorModal } from './WorkloadEditorModal.tsx';
+import { LecturerWorkloadCharts } from './LecturerWorkloadCharts.tsx';
 import { 
   Users, 
   Search, 
@@ -31,39 +40,42 @@ import {
   Trash2, 
   Shield, 
   BookOpen, 
-  Mail, 
-  Phone, 
   Building2,
   Calendar,
-  FileCheck,
   Scale,
   Sparkles,
   Printer,
   RotateCcw,
-  Sliders,
   CheckCircle,
-  HelpCircle,
-  ArrowRight,
   X,
   Star,
   Pencil,
-  Compass,
   Check,
   Globe,
-  ExternalLink
+  ExternalLink,
+  FolderOpen,
+  Clock
 } from 'lucide-react';
 
 interface LecturersViewProps {
   assignments: AssignmentRecord[];
+  preferencesMap?: Record<number, LecturerPreference>;
   conflicts: ConflictAlert[];
   focusedLecturerId?: number | null;
   onClearFocusedLecturer?: () => void;
   onOpenAssignModal: (lecturer?: Lecturer, program?: TrainingProgram, isExternal?: boolean) => void;
   onRemoveAssignment: (id: string) => void;
+  onUpdateAssignments?: (next: AssignmentRecord[], notice?: string) => void;
+  onSavePreference?: (pref: LecturerPreference) => void;
+  onReplacePreferencesMap?: (nextMap: Record<number, LecturerPreference>) => void;
+  onResetPreferences?: () => Record<number, LecturerPreference>;
   onApplyBalancedSchedule?: () => void;
   onPrintWorkloadReport?: (summary: WorkloadDistributionSummary) => void;
   onSelectProgramById?: (programId: number) => void;
   onOpenWiFormForLecturer?: (lecturerId: number) => void;
+  onOpenHanjarForSubject?: (subjectName: string, programId?: number, lecturerName?: string) => void;
+  onOpenComplianceAudit?: () => void;
+  onOpenTimetableForLecturer?: (lecturerId: number) => void;
 }
 
 interface PreferenceEditModalProps {
@@ -86,15 +98,17 @@ const PreferenceEditModal: React.FC<PreferenceEditModalProps> = ({
   const [targetQuota, setTargetQuota] = useState(initialPreference.targetQuota || 3);
   const [readinessStatus, setReadinessStatus] = useState(initialPreference.readinessStatus || 'Siap Penuh');
   const [notes, setNotes] = useState(initialPreference.notes || '');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const verifiedSubjects = lecturer.subjects || [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!primarySubject.trim()) {
-      alert('Mata pelatihan pilihan Prioritas 1 wajib diisi!');
+      setFormError('Mata pelatihan pilihan Prioritas 1 wajib diisi!');
       return;
     }
+    setFormError(null);
     onSave({
       ...initialPreference,
       lecturerId: lecturer.id,
@@ -148,6 +162,12 @@ const PreferenceEditModal: React.FC<PreferenceEditModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
           {/* Quick pick chips from verified competencies */}
           <div>
             <label className="font-semibold text-slate-700 block mb-1">
@@ -309,23 +329,33 @@ const PreferenceEditModal: React.FC<PreferenceEditModalProps> = ({
 
 export const LecturersView: React.FC<LecturersViewProps> = ({
   assignments,
+  preferencesMap: preferencesMapProp,
   conflicts,
   focusedLecturerId,
   onClearFocusedLecturer,
   onOpenAssignModal,
   onRemoveAssignment,
+  onUpdateAssignments: onUpdateAssignmentsProp,
+  onSavePreference: onSavePreferenceProp,
+  onReplacePreferencesMap: onReplacePreferencesMapProp,
+  onResetPreferences: onResetPreferencesProp,
   onApplyBalancedSchedule,
   onPrintWorkloadReport,
   onSelectProgramById,
-  onOpenWiFormForLecturer
+  onOpenWiFormForLecturer,
+  onOpenHanjarForSubject,
+  onOpenComplianceAudit,
+  onOpenTimetableForLecturer
 }) => {
   const [subTab, setSubTab] = useState<'workload' | 'preferences' | 'directory' | 'external' | 'matrix' | 'assignments'>('workload');
+  const [showJfStandardTable, setShowJfStandardTable] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGrade, setSelectedGrade] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedWorkloadFilter, setSelectedWorkloadFilter] = useState<string>('ALL');
   const [selectedMatrixSubject, setSelectedMatrixSubject] = useState<string>(Object.keys(SUBJECT_MATRICES)[0]);
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
+  const [workloadEditorLecturer, setWorkloadEditorLecturer] = useState<Lecturer | null>(null);
 
   // External Speakers state
   const [externalSpeakers, setExternalSpeakers] = useState<ExternalSpeaker[]>(() => getStoredExternalSpeakers());
@@ -334,6 +364,8 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
   const [newExtInstitution, setNewExtInstitution] = useState('');
   const [newExtExpertise, setNewExtExpertise] = useState('');
   const [newExtSubject, setNewExtSubject] = useState('');
+  const [extFormError, setExtFormError] = useState<string | null>(null);
+  const [confirmResetPrefs, setConfirmResetPrefs] = useState(false);
 
   // Local selected lecturer for hyperlink inspection
   const [activeSelectedLecturerId, setActiveSelectedLecturerId] = useState<number | null>(focusedLecturerId || null);
@@ -348,15 +380,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
   }, [focusedLecturerId]);
 
   // Preference management states
-  const [preferencesMap, setPreferencesMap] = useState<Record<number, LecturerPreference>>(() => getStoredLecturerPreferences());
+  const [localPreferencesMap, setLocalPreferencesMap] = useState<Record<number, LecturerPreference>>(() => getStoredLecturerPreferences());
+  const preferencesMap = preferencesMapProp || localPreferencesMap;
   const [editingPrefLecturer, setEditingPrefLecturer] = useState<Lecturer | null>(null);
   const [prefCategoryFilter, setPrefCategoryFilter] = useState<string>('ALL');
   const [prefAlignmentFilter, setPrefAlignmentFilter] = useState<string>('ALL');
 
   // Compute live workload distribution summary
   const workloadSummary: WorkloadDistributionSummary = useMemo(() => {
-    return getWorkloadDistributionSummary(assignments);
-  }, [assignments]);
+    return getWorkloadDistributionSummary(assignments, preferencesMap);
+  }, [assignments, preferencesMap]);
 
   // Focused Lecturer or External Speaker object
   const focusedInternalLecturer = useMemo(() => {
@@ -374,22 +407,43 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
     return assignments.filter(a => a.lecturerId === activeSelectedLecturerId);
   }, [activeSelectedLecturerId, assignments]);
 
+  const focusedRecommendation = useMemo(() => {
+    if (!focusedInternalLecturer) return null;
+    return getLecturerSyncAndOverloadRecommendation(focusedInternalLecturer.id, assignments, preferencesMap);
+  }, [focusedInternalLecturer, assignments, preferencesMap]);
+
+  const handleApplyRecommendationToWi = (lecturerId: number, lecturerName: string) => {
+    const updated = applyRecommendedChoicesToLecturerPreference(lecturerId, assignments, preferencesMap);
+    if (updated) {
+      const refreshedMap = getStoredLecturerPreferences();
+      setLocalPreferencesMap(refreshedMap);
+      onReplacePreferencesMapProp?.(refreshedMap);
+      setActionSuccessNotice(`✓ Pilihan ${lecturerName} berhasil disinkronkan menjadi ${updated.selectedPrograms.length} Diklat berimbang & proporsional sesuai Sertifikasi, Kompetensi, dan JF WI!`);
+      setTimeout(() => setActionSuccessNotice(null), 5000);
+    }
+  };
+
   const handleAddExternalSpeakerDirectory = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newExtName.trim() || !newExtInstitution.trim()) {
-      alert('Mohon lengkapi Nama Pemateri Eksternal dan Instansi Asal!');
+    const satkerInput = (newExtInstitution.trim() || newExtName.trim());
+    if (!satkerInput) {
+      setExtFormError('Mohon isi Nama Satker / Instansi Pemateri Eksternal!');
       return;
     }
+    setExtFormError(null);
     const nextId = Math.max(900, ...externalSpeakers.map(s => s.id)) + 1;
+    const formattedSatkerName = satkerInput.toLowerCase().startsWith('pemateri')
+      ? satkerInput
+      : `Pemateri Satker ${satkerInput}`;
     const created: ExternalSpeaker = {
       id: nextId,
-      name: newExtName.trim(),
-      rankTitle: newExtRankTitle.trim() || 'Narasumber Ahli / Praktisi',
-      institution: newExtInstitution.trim(),
-      specialization: newExtExpertise.trim() || 'Spesialis Materi Khusus',
+      name: formattedSatkerName,
+      rankTitle: newExtRankTitle.trim() || `Tim Pengajar / Narasumber Satker ${satkerInput}`,
+      institution: satkerInput,
+      specialization: newExtExpertise.trim() || 'Spesialis Materi Teknis / Fungsional',
       subjects: [newExtSubject.trim() || 'Materi Spesialis Eksternal'],
-      phone: `0811-9001-${nextId}`,
-      email: `narasumber.${nextId}@mitra.go.id`
+      phone: `Satker ${satkerInput}`,
+      email: `info@satker-mitra.go.id`
     };
     saveExternalSpeaker(created);
     setExternalSpeakers(getStoredExternalSpeakers());
@@ -398,7 +452,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
     setNewExtInstitution('');
     setNewExtExpertise('');
     setNewExtSubject('');
-    setActionSuccessNotice(`Pemateri Eksternal "${created.name}" (${created.institution}) berhasil ditambahkan ke direktori alokasi eksternal!`);
+    setActionSuccessNotice(`Alokasi "${created.name}" berhasil ditambahkan ke direktori Pemateri Eksternal!`);
     setTimeout(() => setActionSuccessNotice(null), 5000);
   };
 
@@ -415,7 +469,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
         stat.assignments.some(a => a.subject.toLowerCase().includes(q) || a.programName.toLowerCase().includes(q));
 
       if (!matchSearch) return false;
-      if (selectedGrade !== 'ALL' && stat.grade !== selectedGrade) return false;
+      if (selectedGrade !== 'ALL' && getWiGradeStandard(stat.grade).gradeKey !== selectedGrade) return false;
       if (selectedCategory !== 'ALL' && stat.category !== selectedCategory) return false;
       if (selectedWorkloadFilter !== 'ALL' && stat.status !== selectedWorkloadFilter) return false;
 
@@ -455,17 +509,21 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
   const handleTriggerAutoBalance = () => {
     if (onApplyBalancedSchedule) {
       onApplyBalancedSchedule();
-      setPreferencesMap(getStoredLecturerPreferences());
+      setLocalPreferencesMap(getStoredLecturerPreferences());
       setActionSuccessNotice(
-        `Distribusi Penugasan Berimbang Berbasis Pilihan WI berhasil dioptimasi! Seluruh 60 Widyaiswara (Satker Puspimjemenhan BPSDM Han Kemhan RI) + Alokasi Pemateri Eksternal mendapatkan jadwal selaras dengan 0 benturan jadwal!`
+        `Distribusi Penugasan Berimbang Berbasis Pilihan WI berhasil dioptimasi! Seluruh ${LECTURERS_DATA.length} Widyaiswara (Satker Puspimjemenhan BPSDM Han Kemhan RI) + Alokasi Pemateri Eksternal mendapatkan jadwal selaras dengan 0 benturan jadwal!`
       );
       setTimeout(() => setActionSuccessNotice(null), 6500);
     }
   };
 
   const handleSavePreference = (pref: LecturerPreference) => {
-    saveLecturerPreference(pref);
-    setPreferencesMap(getStoredLecturerPreferences());
+    if (onSavePreferenceProp) {
+      onSavePreferenceProp(pref);
+    } else {
+      saveLecturerPreference(pref);
+      setLocalPreferencesMap(getStoredLecturerPreferences());
+    }
     setEditingPrefLecturer(null);
     const lec = LECTURERS_DATA.find(l => l.id === pref.lecturerId);
     setActionSuccessNotice(
@@ -475,15 +533,14 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
   };
 
   const handleResetPreferences = () => {
-    if (window.confirm('Apakah Anda yakin ingin mereset seluruh pilihan materi 60 Widyaiswara ke standar matriks Puspimjemenhan TA 2027?')) {
-      const defaults = resetDefaultLecturerPreferences();
-      setPreferencesMap(defaults);
-      if (onApplyBalancedSchedule) {
-        onApplyBalancedSchedule();
-      }
-      setActionSuccessNotice('Pilihan materi 60 Widyaiswara berhasil direset ke standar resmi Puspimjemenhan dan dijadwalkan ulang secara berimbang!');
-      setTimeout(() => setActionSuccessNotice(null), 6000);
+    const defaults = onResetPreferencesProp ? onResetPreferencesProp() : resetDefaultLecturerPreferences();
+    setLocalPreferencesMap(defaults);
+    setConfirmResetPrefs(false);
+    if (onApplyBalancedSchedule) {
+      onApplyBalancedSchedule();
     }
+    setActionSuccessNotice(`Pilihan materi ${LECTURERS_DATA.length} Widyaiswara berhasil direset ke standar resmi Puspimjemenhan dan dijadwalkan ulang secara berimbang!`);
+    setTimeout(() => setActionSuccessNotice(null), 6000);
   };
 
   return (
@@ -524,10 +581,30 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {focusedInternalLecturer && (
+                <button
+                  type="button"
+                  onClick={() => setWorkloadEditorLecturer(focusedInternalLecturer)}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Edit Beban &amp; JP</span>
+                </button>
+              )}
+              {focusedInternalLecturer && onOpenTimetableForLecturer && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTimetableForLecturer(focusedInternalLecturer.id)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Timetable WI</span>
+                </button>
+              )}
               {focusedInternalLecturer && onOpenWiFormForLecturer && (
                 <button
                   onClick={() => onOpenWiFormForLecturer(focusedInternalLecturer.id)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Buka Form Identifikasi WI</span>
@@ -541,7 +618,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                     onOpenAssignModal(undefined, undefined, true);
                   }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>+ Tugaskan Materi</span>
@@ -586,6 +663,20 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                       </div>
                     </div>
                   )}
+                  {focusedRecommendation && focusedRecommendation.certificationList.length > 0 && (
+                    <div className="pt-2 border-t border-slate-700/80 space-y-1">
+                      <span className="text-[10px] font-bold text-blue-300 uppercase block">
+                        Riwayat Sertifikasi &amp; Keahlian:
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {focusedRecommendation.certificationList.map((cert, idx) => (
+                          <span key={idx} className="px-2 py-0.5 rounded bg-blue-950/70 text-blue-200 border border-blue-500/30 text-[10px]">
+                            ✓ {cert}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="space-y-1.5">
@@ -616,13 +707,13 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                   Belum ada penugasan aktif untuk personel ini.
                 </div>
               ) : (
-                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                   {focusedAssignments.map(asg => (
                     <div
                       key={asg.id}
                       className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-between gap-2"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
                         <button
                           type="button"
                           onClick={() => onSelectProgramById?.(asg.programId)}
@@ -631,12 +722,57 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                           <span>{asg.programName}</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
                         </button>
-                        <div className="text-[11px] text-white font-medium mt-0.5">
+                        <div className="text-[11px] text-white font-medium">
                           Materi: {asg.subject}
+                          {asg.role && asg.role !== 'Utama' && (
+                            <span className={`ml-1.5 text-[10px] font-semibold ${asg.role === 'Cadangan' ? 'text-amber-300' : 'text-blue-300'}`}>
+                              · {asg.role}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono">
                           Jadwal: {asg.dateAssigned} • {asg.room || 'Kampus Puspimjemenhan'}
                         </div>
+                        {(typeof asg.fitPercent === 'number' || asg.jfSuitabilityMatch || asg.targetRanahLabel || asg.syncBasis) && (
+                          <div className="pt-0.5 space-y-0.5 text-[10px] leading-snug">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-300">
+                              {typeof asg.fitPercent === 'number' && (
+                                <span className={`font-semibold tabular-nums ${
+                                  asg.fitPercent >= 70
+                                    ? 'text-emerald-300'
+                                    : asg.fitPercent >= 50
+                                    ? 'text-blue-300'
+                                    : 'text-amber-300'
+                                }`}>
+                                  {asg.fitPercent}% Selaras
+                                </span>
+                              )}
+                              {asg.jfSuitabilityMatch && (
+                                <span className="text-emerald-200">
+                                  {typeof asg.fitPercent === 'number' ? '· ' : ''}{asg.jfSuitabilityMatch}
+                                </span>
+                              )}
+                              {asg.targetRanahLabel && (
+                                <span className="text-slate-400">
+                                  · Ranah {asg.targetGradeKey ? `Ahli ${asg.targetGradeKey} (${asg.targetRanahLabel})` : asg.targetRanahLabel}
+                                </span>
+                              )}
+                            </div>
+                            {(() => {
+                              const evidenceParts: string[] = [];
+                              if (asg.syncBasis) evidenceParts.push(asg.syncBasis);
+                              if (asg.matchedWorkHistory?.length) evidenceParts.push(`Riwayat: ${asg.matchedWorkHistory[0]}`);
+                              if (asg.matchedCertifications?.length) evidenceParts.push(`Sertifikasi: ${asg.matchedCertifications[0]}`);
+                              if (asg.matchedCompetencies?.length) evidenceParts.push(`Keahlian: ${asg.matchedCompetencies[0]}`);
+                              if (evidenceParts.length === 0) return null;
+                              return (
+                                <div className="text-[10px] text-slate-400 line-clamp-2">
+                                  {evidenceParts.join(' · ')}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -644,6 +780,96 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Ketentuan Jenjang JF WI & Overload Sync for Focused Internal Lecturer */}
+          {focusedInternalLecturer && (() => {
+            const jfStandard = getWiGradeStandard(focusedInternalLecturer.grade);
+            return (
+              <div className="mt-4 space-y-3">
+                <div className="p-4 rounded-xl bg-slate-950/90 border border-amber-500/40 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-amber-400" />
+                      <span className="font-bold text-amber-300 uppercase tracking-wider text-[11px]">
+                        Ketentuan Jenjang JF WI — {jfStandard.fullTitle}
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                      Standar Kompetensi &amp; Luaran Jabatan Fungsional
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+                    <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                        1. Ranah Substansi &amp; Kompleksitas Materi:
+                      </span>
+                      <p className="text-slate-200 leading-relaxed">{jfStandard.ranahSubstansi}</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] font-bold text-blue-400 uppercase block mb-1">
+                        2. Fokus Peran dalam Pembelajaran &amp; Diklat:
+                      </span>
+                      <p className="text-slate-200 leading-relaxed">{jfStandard.fokusPeran}</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                        3. Luaran / Output Khas Jenjang:
+                      </span>
+                      <p className="text-slate-200 leading-relaxed">{jfStandard.luaranOutput}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {focusedRecommendation && (
+                  <div className="p-4 rounded-xl bg-slate-900 border border-indigo-500/40 text-xs space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-amber-400" />
+                        <span className="font-bold text-white">
+                          Sinkronisasi Pilihan &amp; Penyeimbangan Overload ({focusedRecommendation.overloadBadge})
+                        </span>
+                      </div>
+                      {focusedRecommendation.syncNeedsAction && (
+                        <button
+                          type="button"
+                          onClick={() => handleApplyRecommendationToWi(focusedInternalLecturer.id, focusedInternalLecturer.name)}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition cursor-pointer"
+                        >
+                          ⚡ Terapkan Rekomendasi Berimbang ({focusedRecommendation.recommendedSelections.length} Diklat)
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      {focusedRecommendation.overloadExplanation}
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {focusedRecommendation.recommendedSelections.map(rec => (
+                        <div key={rec.programId} className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-amber-300 text-[10px]">{rec.programCode}</span>
+                            <span className="text-[10px] font-semibold tabular-nums text-emerald-300">
+                              {rec.isAssignedNow ? 'Ditugaskan' : 'Rekomendasi'}
+                              {typeof rec.fitPercent === 'number' ? ` · ${rec.fitPercent}%` : ''}
+                            </span>
+                          </div>
+                          <div className="font-bold text-white line-clamp-1">{rec.programName}</div>
+                          <div className="text-[10px] text-slate-300 line-clamp-1">1. {rec.subject1}</div>
+                          {rec.subject2 && (
+                            <div className="text-[10px] text-slate-400 line-clamp-1">2. {rec.subject2}</div>
+                          )}
+                          {rec.reasons.length > 0 && (
+                            <div className="text-[10px] text-slate-400 line-clamp-2 pt-0.5">
+                              {rec.reasons.slice(0, 4).join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -666,15 +892,23 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-                Manajemen Beban Mengajar 60 Widyaiswara &amp; Alokasi Pemateri Eksternal
+                Manajemen Beban Mengajar {LECTURERS_DATA.length} Widyaiswara &amp; Alokasi Pemateri Eksternal
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Pengelolaan kuota mengajar 60 Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) serta Alokasi Pemateri Eksternal (di luar Satker) secara berimbang dan bebas benturan jadwal.
+                Pengelolaan kuota mengajar {LECTURERS_DATA.length} Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) sesuai Ketentuan Jenjang JF WI serta Alokasi Pemateri Eksternal secara berimbang.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowJfStandardTable(!showJfStandardTable)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-xs transition border border-amber-300 cursor-pointer"
+            >
+              <Shield className="w-4 h-4 text-amber-600" />
+              <span>{showJfStandardTable ? 'Sembunyikan Ketentuan JF WI' : 'Tabel Ketentuan Jenjang JF WI'}</span>
+            </button>
+
             {onPrintWorkloadReport && (
               <button
                 onClick={() => onPrintWorkloadReport(workloadSummary)}
@@ -711,6 +945,106 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
           </div>
         </div>
 
+        {/* Collapsible Official Ketentuan Jenjang JF WI Matrix */}
+        {showJfStandardTable && (
+          <div className="mt-5 pt-4 border-t border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-amber-600" />
+                  <span>Matriks Ketentuan Jenjang Jabatan Fungsional Widyaiswara (JF WI) Puspimjemenhan</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Acuan Permen PANRB No. 42 Tahun 2021 (Pasal 8 Uraian Tugas &amp; Pasal 24 Target AK): Ranah Substansi, Fokus Peran Pembelajaran, dan Luaran Khas Jenjang.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                  Ahli Pertama: {LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} WI
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold">
+                  Ahli Muda: {LECTURERS_DATA.filter(l => l.grade === 'Muda').length} WI
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                  Ahli Madya: {LECTURERS_DATA.filter(l => l.grade === 'Madya').length} WI
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-900 border border-purple-200 font-bold">
+                  Ahli Utama: Jenjang Puncak Strategis
+                </span>
+                {onOpenComplianceAudit && (
+                  <button
+                    type="button"
+                    onClick={onOpenComplianceAudit}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-semibold whitespace-nowrap shrink-0 transition cursor-pointer"
+                  >
+                    Buka Audit Permen 42
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-[11px] uppercase tracking-wider">
+                    <th className="p-3 border-r border-slate-700 w-52">Jenjang JF WI</th>
+                    <th className="p-3 border-r border-slate-700">Ranah Substansi &amp; Kompleksitas Materi</th>
+                    <th className="p-3 border-r border-slate-700">Fokus Peran dalam Pembelajaran &amp; Diklat</th>
+                    <th className="p-3">Luaran / Output Khas Jenjang</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(['Pertama', 'Muda', 'Madya', 'Utama'] as const).map((gKey) => {
+                    const std = JF_WI_GRADE_STANDARDS[gKey];
+                    const countInGrade = LECTURERS_DATA.filter(l => l.grade === gKey).length;
+                    return (
+                      <tr key={gKey} className="hover:bg-slate-50/80 transition align-top">
+                        <td className="p-3 border-r border-slate-200 bg-slate-50/50">
+                          <div className="font-black text-slate-900 text-xs">{std.fullTitle}</div>
+                          {std.targetAkTahunan !== undefined && (
+                            <div className="text-[10px] text-slate-600 font-mono tabular-nums mt-0.5">
+                              Target: {std.targetAkTahunan.toLocaleString('id-ID')} AK/thn
+                              {std.butirCount ? ` · ${std.butirCount} butir` : ''}
+                            </div>
+                          )}
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              gKey === 'Pertama' ? 'bg-emerald-100 text-emerald-900' :
+                              gKey === 'Muda' ? 'bg-blue-100 text-blue-900' :
+                              gKey === 'Madya' ? 'bg-amber-100 text-amber-900' :
+                              'bg-purple-100 text-purple-900'
+                            }`}>
+                              {countInGrade > 0 ? `${countInGrade} Personel Aktif` : 'Keahlian Puncak / Eksekutif'}
+                            </span>
+                            {countInGrade > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedGrade(selectedGrade === gKey ? 'ALL' : gKey)}
+                                className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 hover:bg-slate-800 text-[10px] font-bold cursor-pointer"
+                              >
+                                {selectedGrade === gKey ? 'Tampilkan Semua' : `Filter ${countInGrade} WI`}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-3 border-r border-slate-200 text-slate-700 leading-relaxed">
+                          {std.ranahSubstansi}
+                        </td>
+                        <td className="p-3 border-r border-slate-200 text-slate-700 leading-relaxed">
+                          {std.fokusPeran}
+                        </td>
+                        <td className="p-3 text-slate-800 font-medium leading-relaxed">
+                          {std.luaranOutput}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {/* Notice of Success */}
         {actionSuccessNotice && (
           <div className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs flex items-center justify-between">
@@ -738,7 +1072,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             }`}
           >
             <Scale className="w-3.5 h-3.5 text-amber-400" />
-            <span>Keseimbangan Beban 60 WI</span>
+            <span>Keseimbangan Beban {LECTURERS_DATA.length} WI</span>
             <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-slate-950 font-bold">
               {workloadSummary.balanceIndexPercent}% Berimbang
             </span>
@@ -783,7 +1117,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Direktori 60 Widyaiswara</span>
+            <span>Direktori {LECTURERS_DATA.length} Widyaiswara</span>
           </button>
 
           <button
@@ -857,64 +1191,84 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                 Total Widyaiswara
               </span>
-              <div className="text-2xl font-black text-slate-900 mt-1">
+              <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">
                 {workloadSummary.totalLecturers}
               </div>
-              <span className="text-[10px] text-slate-500">16 Madya/Muda, 12 Pertama</span>
+              <span className="text-[10px] text-slate-500 tabular-nums">
+                {LECTURERS_DATA.filter(l => l.grade === 'Madya').length} Madya · {LECTURERS_DATA.filter(l => l.grade === 'Muda').length} Muda · {LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} Pertama
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Total Sesi Mengajar
+                Total Jam Mengajar (JP)
               </span>
-              <div className="text-2xl font-black text-slate-900 mt-1">
-                {workloadSummary.totalAssignments}
+              <div className="text-2xl font-black text-amber-700 mt-1 tabular-nums">
+                {workloadSummary.totalAssignedJp} JP
               </div>
-              <span className="text-[10px] text-slate-500">Tersebar di 43 Diklat</span>
+              <span className="text-[10px] text-slate-500 tabular-nums">
+                {workloadSummary.totalAssignments} Sesi di 43 Diklat
+                {(workloadSummary.totalBackupAssignments || 0) > 0 && ` · ${workloadSummary.totalBackupAssignments} Cadangan`}
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Rata-Rata Beban
+                Rata-Rata Beban WI
               </span>
-              <div className="text-2xl font-black text-slate-900 mt-1">
-                {workloadSummary.averageLoad}
+              <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">
+                {workloadSummary.averageJpPerLecturer} JP
               </div>
-              <span className="text-[10px] text-slate-500">Target Kuota: 3 - 4 Diklat</span>
+              <span className="text-[10px] text-slate-500 tabular-nums">
+                Avg {workloadSummary.averageLoad} Diklat / WI
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Beban Ideal (Berimbang)
+                Beban Kuota Berimbang
               </span>
-              <div className="text-2xl font-black text-emerald-600 mt-1">
-                {workloadSummary.balancedCount}
+              <div className="text-2xl font-black text-emerald-600 mt-1 tabular-nums">
+                {workloadSummary.balancedCount} WI
               </div>
-              <span className="text-[10px] text-emerald-700 font-medium">Memenuhi target beban</span>
+              <span className="text-[10px] text-emerald-700 font-medium tabular-nums">
+                Keseimbangan Kuota {workloadSummary.balanceIndexPercent}%
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Perlu Tugas Tambahan
+                Keseimbangan Jam (JP)
               </span>
-              <div className="text-2xl font-black text-amber-600 mt-1">
-                {workloadSummary.underloadedCount}
+              <div className="text-2xl font-black text-indigo-600 mt-1 tabular-nums">
+                {workloadSummary.jpBalanceIndexPercent}%
               </div>
-              <span className="text-[10px] text-amber-700 font-medium">Beban &lt; 3 Diklat</span>
+              <span className="text-[10px] text-indigo-700 font-medium tabular-nums">
+                {workloadSummary.balancedJpCount} WI Ideal · {workloadSummary.underJpCount} Kurang
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Indeks Keseimbangan
+                Validasi Jadwal
               </span>
-              <div className="text-2xl font-black text-indigo-600 mt-1">
-                {workloadSummary.balanceIndexPercent}%
+              <div className="text-2xl font-black text-emerald-600 mt-1 tabular-nums">
+                {workloadSummary.conflictCount}
               </div>
-              <span className="text-[10px] text-indigo-700 font-medium">
+              <span className="text-[10px] text-emerald-700 font-medium">
                 {workloadSummary.conflictCount === 0 ? '✓ 0 Konflik Jadwal' : `⚠️ ${workloadSummary.conflictCount} Konflik`}
               </span>
             </div>
           </div>
+
+          {/* Interactive Workload Charts */}
+          <LecturerWorkloadCharts
+            workloadSummary={workloadSummary}
+            onSelectLecturer={(id) => {
+              setActiveSelectedLecturerId(id);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
 
           {/* Explanation Box */}
           <div className="bg-gradient-to-r from-slate-900 to-indigo-950 rounded-2xl p-5 text-white flex flex-wrap items-center justify-between gap-4 border border-slate-800">
@@ -940,6 +1294,96 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 <Sparkles className="w-4 h-4 text-slate-950" />
                 <span>Tata Ulang Beban Berimbang</span>
               </button>
+            </div>
+          </div>
+
+          {/* Pembagian Materi per Jenjang JF WI Banner (Pertama • Muda • Madya) */}
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h4 className="font-black text-slate-900 text-sm flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-amber-600" />
+                  <span>Pembagian Materi Aktual per Jenjang JF WI (Pertama • Muda • Madya)</span>
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Penyelarasan pembagian mata pelatihan berdasarkan Ranah Substansi &amp; Kompleksitas Materi, Fokus Peran Pembelajaran, dan Luaran Khas Jenjang.
+                </p>
+              </div>
+              <div className="text-xs font-bold text-emerald-900 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                <span>Keselarasan Jenjang JF WI: {workloadSummary.jfAlignmentRatePercent}%</span>
+                {typeof workloadSummary.averageProfileFitPercent === 'number' && (
+                  <span className="text-slate-600 font-semibold">
+                    · Rata-rata 4 Pilar: <strong className="text-slate-900">{workloadSummary.averageProfileFitPercent}%</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {workloadSummary.jfGradeStats.map((gStat) => {
+                const isFiltered = selectedGrade === gStat.gradeKey;
+                return (
+                  <div
+                    key={gStat.gradeKey}
+                    className={`p-4 rounded-xl border transition space-y-2.5 ${
+                      gStat.gradeKey === 'Pertama'
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : gStat.gradeKey === 'Muda'
+                        ? 'bg-blue-50/60 border-blue-200'
+                        : 'bg-amber-50/60 border-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-black text-slate-900 text-xs block">{gStat.fullTitle}</span>
+                        <span className="text-[11px] text-slate-600 font-semibold">
+                          {gStat.lecturerCount} WI • {gStat.assignmentCount} Sesi Materi
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-black text-slate-900">
+                        {gStat.alignmentRatePercent}% Tepat
+                      </span>
+                    </div>
+
+                    <div className="space-y-1 text-[10px] text-slate-700 bg-white/80 p-2.5 rounded-lg border border-slate-200/80">
+                      <div>
+                        <strong className="text-slate-900">Ranah &amp; Kompleksitas:</strong> {gStat.ranahSubstansi}
+                      </div>
+                      <div>
+                        <strong className="text-slate-900">Fokus Peran:</strong> {gStat.fokusPeran}
+                      </div>
+                      <div>
+                        <strong className="text-slate-900">Luaran Khas:</strong> {gStat.luaranOutput}
+                      </div>
+                    </div>
+
+                    {gStat.sampleSubjects.length > 0 && (
+                      <div className="text-[10px]">
+                        <span className="font-bold text-slate-600 block mb-1">Contoh Materi Diampu:</span>
+                        <div className="flex flex-wrap gap-1">
+                          {gStat.sampleSubjects.slice(0, 3).map((subj, sIdx) => (
+                            <span key={sIdx} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800 font-medium truncate max-w-full">
+                              {subj}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedGrade(isFiltered ? 'ALL' : gStat.gradeKey)}
+                      className={`w-full py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        isFiltered
+                          ? 'bg-slate-900 text-amber-300'
+                          : 'bg-white hover:bg-slate-900 hover:text-white text-slate-800 border border-slate-300'
+                      }`}
+                    >
+                      {isFiltered ? '✓ Filter Aktif (Klik Reset)' : `Tampilkan ${gStat.lecturerCount} WI Ahli ${gStat.gradeKey}`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -972,9 +1416,9 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium"
               >
                 <option value="ALL">Semua Status Beban ({workloadSummary.totalLecturers})</option>
-                <option value="BALANCED">Ideal / Berimbang (3-4 Diklat)</option>
-                <option value="UNDERLOAD">Kurang Beban (&lt; 3 Diklat)</option>
-                <option value="OVERLOAD">Kelebihan Beban (&gt; 4 Diklat)</option>
+                <option value="BALANCED">Ideal / Berimbang (2-3 Diklat)</option>
+                <option value="UNDERLOAD">Kurang Beban (&lt; 2 Diklat)</option>
+                <option value="OVERLOAD">Kelebihan Beban (&gt; 3 Diklat / &gt; 4 Utama)</option>
               </select>
 
               <select
@@ -982,9 +1426,10 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 onChange={(e) => setSelectedGrade(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium"
               >
-                <option value="ALL">Semua Jenjang</option>
-                <option value="Madya/Muda">Jenjang Madya & Muda</option>
-                <option value="Pertama">Jenjang Pertama</option>
+                <option value="ALL">Semua Jenjang ({LECTURERS_DATA.length} WI)</option>
+                <option value="Madya">Ahli Madya ({LECTURERS_DATA.filter(l => l.grade === 'Madya').length} WI) — Strategis-Manajerial</option>
+                <option value="Muda">Ahli Muda ({LECTURERS_DATA.filter(l => l.grade === 'Muda').length} WI) — Aplikatif-Analitis</option>
+                <option value="Pertama">Ahli Pertama ({LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} WI) — Dasar-Operasional</option>
               </select>
 
               <select
@@ -1053,19 +1498,35 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                     <p className="text-[11px] text-slate-400">
                       {stat.department}
                     </p>
+                    {(() => {
+                      const std = getWiGradeStandard(stat.grade);
+                      return (
+                        <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] space-y-0.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-slate-800">{std.shortBadge}</span>
+                            <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 font-bold">
+                              {stat.jfAlignmentRate}% Sesuai Jenjang
+                            </span>
+                          </div>
+                          <p className="text-slate-600 line-clamp-2" title={std.luaranOutput}>
+                            <strong>Luaran:</strong> {std.luaranOutput}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
-                    {/* Workload Progress Bar & Status Badge */}
-                    <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700">Beban Mengajar:</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    {/* Workload Progress Bar & JP Balance Indicator */}
+                    <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
+                      <div className="flex items-center justify-between text-xs gap-1">
+                        <span className="font-semibold text-slate-700">Beban Diklat &amp; JP:</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold tabular-nums ${
                           stat.status === 'BALANCED' 
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
                             : stat.status === 'UNDERLOAD'
                             ? 'bg-amber-100 text-amber-800 border border-amber-200'
                             : 'bg-red-100 text-red-800 border border-red-200'
                         }`}>
-                          {stat.statusLabel} ({stat.assignmentCount} / 4 Diklat)
+                          {stat.assignmentCount} Diklat · {stat.totalJp} JP
                         </span>
                       </div>
 
@@ -1083,10 +1544,22 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                         ></div>
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>Min: 3 Diklat</span>
-                        <span>Target: 3 - 4 Diklat</span>
-                        <span>Maks: 4 Diklat</span>
+                      <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-500 tabular-nums gap-1">
+                        <span>Target: {stat.targetJpMin}–{stat.targetJpMax} JP</span>
+                        <span>{stat.subMateriCount} Sub-Materi</span>
+                        <span className={`font-bold ${
+                          stat.jpBalanceStatus === 'SEIMBANG'
+                            ? 'text-emerald-700'
+                            : stat.jpBalanceStatus === 'KURANG_JP'
+                            ? 'text-amber-700'
+                            : 'text-red-700'
+                        }`}>
+                          {stat.jpBalanceLabel}
+                        </span>
+                      </div>
+
+                      <div className="text-[10px] text-slate-600 bg-white p-2 rounded border border-slate-200 leading-snug">
+                        {stat.jpRecommendation}
                       </div>
                     </div>
 
@@ -1101,47 +1574,117 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                         </div>
                       ) : (
                         <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                          {stat.assignments.map((asg) => (
-                            <div 
-                              key={asg.id} 
-                              className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <span className="font-bold text-slate-900 block truncate">
-                                  {asg.programName}
-                                </span>
-                                <span className="text-amber-800 block truncate font-medium">
-                                  {asg.subject}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  {asg.dateAssigned}
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => onRemoveAssignment(asg.id)}
-                                className="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer shrink-0"
-                                title="Hapus Penugasan Sesi"
+                          {stat.assignments.map((asg) => {
+                            const progObj = TRAINING_PROGRAMS.find(p => p.id === asg.programId);
+                            const suit = evaluateSubjectSuitabilityForGrade(asg.subject, stat.grade, progObj);
+                            const effJp = getAssignmentEffectiveJp(asg);
+                            return (
+                              <div 
+                                key={asg.id} 
+                                className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] flex items-center justify-between gap-2"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <div className="min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectProgramById?.(asg.programId)}
+                                    className="font-bold text-slate-900 hover:text-amber-700 hover:underline block truncate text-left cursor-pointer"
+                                  >
+                                    {asg.programName}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectProgramById?.(asg.programId)}
+                                    className="text-amber-800 hover:underline block truncate font-medium text-left cursor-pointer"
+                                  >
+                                    {asg.subject}
+                                  </button>
+                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[10px]">
+                                    <span className="text-amber-800 font-mono font-bold tabular-nums">
+                                      {effJp} JP
+                                    </span>
+                                    <span className="text-slate-500 font-mono">
+                                      · {asg.dateAssigned}
+                                    </span>
+                                    {typeof asg.fitPercent === 'number' && (
+                                      <span className="text-slate-700 font-semibold tabular-nums">
+                                        · {asg.fitPercent}%
+                                      </span>
+                                    )}
+                                    {asg.role && asg.role !== 'Utama' && (
+                                      <span className={`font-semibold ${asg.role === 'Cadangan' ? 'text-amber-800' : 'text-blue-800'}`}>
+                                        · {asg.role}
+                                      </span>
+                                    )}
+                                    <span className={`font-semibold ${
+                                      suit.matchLevel === 'EXACT'
+                                        ? 'text-emerald-700'
+                                        : suit.matchLevel === 'COMPATIBLE'
+                                        ? 'text-blue-700'
+                                        : 'text-amber-700'
+                                    }`}>
+                                      · {asg.jfSuitabilityMatch || (suit.matchLevel === 'EXACT' ? 'Sesuai Jenjang' : suit.matchLevel === 'COMPATIBLE' ? 'Kompatibel' : 'Lintas Jenjang')}
+                                    </span>
+                                    <span className="text-slate-500">
+                                      · Ranah {suit.recommendedGrade}
+                                    </span>
+                                  </div>
+                                  {asg.syncBasis && (
+                                    <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                      {asg.syncBasis}
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  onClick={() => onRemoveAssignment(asg.id)}
+                                  className="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer shrink-0"
+                                  title="Hapus Penugasan Sesi"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
                   </div>
 
                   {/* Footer & Actions */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="text-[11px] font-medium text-slate-500">
-                      {stat.status === 'BALANCED' ? '✓ Kuota Terpenuhi' : stat.status === 'UNDERLOAD' ? '⚠️ Perlu +1 Tugas' : 'Beban Cukup'}
-                    </span>
-                    <button
-                      onClick={() => onOpenAssignModal(fullLecturer)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer"
-                    >
-                      + Tambah Tugas
-                    </button>
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between text-xs gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenWiFormForLecturer?.(stat.lecturerId)}
+                        className="text-[11px] font-bold text-amber-800 hover:text-amber-600 hover:underline cursor-pointer"
+                      >
+                        Form Identifikasi →
+                      </button>
+                      {onOpenTimetableForLecturer && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTimetableForLecturer(stat.lecturerId)}
+                          className="text-[11px] font-bold text-slate-700 hover:text-slate-950 hover:underline cursor-pointer"
+                        >
+                          Timetable
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => fullLecturer && setWorkloadEditorLecturer(fullLecturer)}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px] transition cursor-pointer whitespace-nowrap flex items-center gap-1"
+                      >
+                        <Clock className="w-3 h-3 text-amber-700" />
+                        <span>Edit Beban &amp; JP</span>
+                      </button>
+                      <button
+                        onClick={() => onOpenAssignModal(fullLecturer)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap"
+                      >
+                        + Tambah
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -1202,7 +1745,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
               <div className="text-2xl font-black text-indigo-600 mt-1">
                 {workloadSummary.balancedCount} WI
               </div>
-              <span className="text-[10px] text-indigo-700 font-medium">Kouta 3 - 4 Diklat</span>
+              <span className="text-[10px] text-indigo-700 font-medium">Kuota 2-3 Diklat (Maks 4 Utama)</span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
@@ -1237,17 +1780,38 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleResetPreferences}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs flex items-center gap-1.5 transition border border-slate-700 cursor-pointer"
-                title="Kembalikan preferensi ke standar kurikulum resmi Puspimjemenhan TA 2027"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
-                <span>Reset ke Standar Puspimjemen</span>
-              </button>
+              {confirmResetPrefs ? (
+                <div className="flex items-center gap-1.5 bg-red-950/80 border border-red-400/50 rounded-xl px-2.5 py-1.5">
+                  <span className="text-[11px] text-red-200 font-semibold">Reset semua pilihan ke standar?</span>
+                  <button
+                    type="button"
+                    onClick={handleResetPreferences}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                  >
+                    Ya, Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetPrefs(false)}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-[11px] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetPrefs(true)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs flex items-center gap-1.5 transition border border-slate-700 cursor-pointer whitespace-nowrap"
+                  title="Kembalikan preferensi ke standar kurikulum resmi Puspimjemenhan TA 2027"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Reset ke Standar Puspimjemen</span>
+                </button>
+              )}
               <button
                 onClick={handleTriggerAutoBalance}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition shadow-md cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition shadow-md cursor-pointer whitespace-nowrap"
               >
                 <Scale className="w-4 h-4" />
                 <span>⚡ Optimasi Penugasan Berimbang Berbasis Pilihan WI</span>
@@ -1332,9 +1896,16 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                           {stat.lecturerName.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <h4 className="font-bold text-slate-900 text-sm leading-snug">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSelectedLecturerId(stat.lecturerId);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="font-bold text-slate-900 hover:text-amber-700 hover:underline text-sm leading-snug text-left block cursor-pointer"
+                          >
                             {stat.lecturerName}
-                          </h4>
+                          </button>
                           <span className="text-[11px] text-slate-500 block">
                             {stat.rankTitle} • {fullLecturer.nipNrp}
                           </span>
@@ -1359,6 +1930,11 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                         }`}>
                           {stat.category}
                         </span>
+                        {pref.isFormSubmitted && (
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                            ✓ Google Form ({pref.selectedPrograms?.length || 0} Diklat)
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1401,6 +1977,44 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                         </div>
                       )}
 
+                      {pref.specialAssignmentRoles && pref.specialAssignmentRoles.length > 0 && (
+                        <div className="bg-emerald-50/80 px-2 py-1 rounded text-[10px] text-emerald-950 border border-emerald-200">
+                          <strong>Kesediaan Peran:</strong> {pref.specialAssignmentRoles.join(' • ')}
+                        </div>
+                      )}
+
+                      {(() => {
+                        const cardRec = getLecturerSyncAndOverloadRecommendation(stat.lecturerId, assignments, preferencesMap);
+                        if (!cardRec) return null;
+                        return (
+                          <div className="space-y-1.5 pt-1">
+                            {cardRec.certificationList.length > 0 && (
+                              <div className="text-[10px] text-blue-900 bg-blue-50/90 px-2 py-1 rounded border border-blue-200">
+                                <strong>Sertifikasi:</strong> {cardRec.certificationList.slice(0, 3).join(' • ')}
+                              </div>
+                            )}
+                            {(cardRec.isOverloadPrograms || cardRec.isOverloadSubjects || cardRec.isUnderChosen) && (
+                              <div className="p-2 rounded-lg bg-red-50/70 border border-red-200 text-[10px] space-y-1">
+                                <div className="flex items-center justify-between gap-1 font-bold text-red-900">
+                                  <span>{cardRec.overloadBadge}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyRecommendationToWi(stat.lecturerId, stat.lecturerName)}
+                                    className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 hover:bg-slate-800 text-[9px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    Terapkan Rekomendasi
+                                  </button>
+                                </div>
+                                <div className="text-slate-700">
+                                  <strong>Wajib Dipilih (Proporsional {stat.grade}):</strong>{' '}
+                                  {cardRec.recommendedSelections.map(r => `${r.programCode} (${r.subject1})`).join(' • ')}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {pref.notes && (
                         <div className="text-[10px] text-slate-600 bg-white/70 p-1.5 rounded border border-amber-100 italic">
                           Catatan Spesialisasi: {pref.notes}
@@ -1426,23 +2040,32 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                       ) : (
                         <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                           {stat.assignments.map((asg) => {
-                            const evalResult = evaluateAssignmentPreference(asg.subject, stat.lecturerId, preferencesMap);
+                            const evalResult = evaluateAssignmentPreference(asg.subject, stat.lecturerId, preferencesMap, asg.programId);
 
                             return (
                               <div 
-                                key={asg.id}
+                                key={asg.id} 
                                 className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-start justify-between gap-2 hover:bg-slate-100/60 transition"
                               >
                                 <div className="min-w-0">
-                                  <div className="font-bold text-slate-900 truncate">
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectProgramById?.(asg.programId)}
+                                    className="font-bold text-slate-900 hover:text-amber-700 hover:underline truncate block text-left cursor-pointer"
+                                  >
                                     {asg.programName}
-                                  </div>
+                                  </button>
                                   <div className="text-slate-700 font-medium text-[11px] mt-0.5">
                                     Materi: <span className="text-amber-900 font-semibold">{asg.subject}</span>
                                   </div>
                                   <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                                     Jadwal: {asg.dateAssigned} • Ruang: {asg.room || 'Salemba'}
                                   </div>
+                                  {asg.syncBasis && (
+                                    <div className="text-[9px] text-indigo-700 font-semibold mt-0.5">
+                                      Basis: {asg.syncBasis}
+                                    </div>
+                                  )}
                                 </div>
 
                                 <div className="flex flex-col items-end gap-1 shrink-0">
@@ -1537,9 +2160,10 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 onChange={(e) => setSelectedGrade(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium"
               >
-                <option value="ALL">Semua Jenjang</option>
-                <option value="Madya/Muda">Jenjang Madya & Muda (16)</option>
-                <option value="Pertama">Jenjang Pertama (12)</option>
+                <option value="ALL">Semua Jenjang ({LECTURERS_DATA.length} WI)</option>
+                <option value="Madya">Ahli Madya ({LECTURERS_DATA.filter(l => l.grade === 'Madya').length})</option>
+                <option value="Muda">Ahli Muda ({LECTURERS_DATA.filter(l => l.grade === 'Muda').length})</option>
+                <option value="Pertama">Ahli Pertama ({LECTURERS_DATA.filter(l => l.grade === 'Pertama').length})</option>
               </select>
 
               <select
@@ -1625,9 +2249,24 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
 
                   {/* Footer & Actions */}
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      {assignedCount} Penugasan Aktif
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenWiFormForLecturer?.(lec.id)}
+                        className="text-[11px] text-amber-800 hover:text-amber-600 hover:underline font-bold cursor-pointer"
+                      >
+                        Form WI ({assignedCount}) →
+                      </button>
+                      {onOpenTimetableForLecturer && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTimetableForLecturer(lec.id)}
+                          className="text-[11px] text-slate-700 hover:text-slate-950 hover:underline font-bold cursor-pointer"
+                        >
+                          Timetable
+                        </button>
+                      )}
+                    </div>
                     <button
                       onClick={() => onOpenAssignModal(lec)}
                       className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer"
@@ -1701,7 +2340,18 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 text-sm">{wiName}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (fullWi) {
+                              setActiveSelectedLecturerId(fullWi.id);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }
+                          }}
+                          className="font-bold text-slate-900 hover:text-amber-700 hover:underline text-sm text-left cursor-pointer"
+                        >
+                          {wiName}
+                        </button>
                         {fullWi && (
                           <span className="px-2 py-0.2 rounded text-[10px] font-semibold bg-amber-100 text-amber-900">
                             {fullWi.grade}
@@ -1781,33 +2431,35 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {extFormError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{extFormError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
                 required
-                placeholder="Nama Lengkap & Gelar *"
-                value={newExtName}
-                onChange={(e) => setNewExtName(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-medium"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Instansi / Satker Asal (Mis: BSSN, LAN RI) *"
+                placeholder="Nama Satker / Instansi Pemateri (Mis: BSSN RI, LAN RI, Pusdatin) *"
                 value={newExtInstitution}
-                onChange={(e) => setNewExtInstitution(e.target.value)}
+                onChange={(e) => {
+                  setNewExtInstitution(e.target.value);
+                  setNewExtName(`Pemateri Satker ${e.target.value}`);
+                }}
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-medium"
               />
               <input
                 type="text"
-                placeholder="Jabatan / Pangkat"
+                placeholder="Unit / Direktorat Satker (Opsional)"
                 value={newExtRankTitle}
                 onChange={(e) => setNewExtRankTitle(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
               />
               <input
                 type="text"
-                placeholder="Bidang Keahlian"
+                placeholder="Bidang Substansi / Spesialisasi Materi"
                 value={newExtExpertise}
                 onChange={(e) => setNewExtExpertise(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
@@ -1817,7 +2469,7 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                 className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-4 h-4 text-amber-400" />
-                <span>Tambah Pemateri Eksternal</span>
+                <span>Tambah Satker Pemateri Eksternal</span>
               </button>
             </div>
           </form>
@@ -2010,20 +2662,73 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
                         </button>
                       </td>
                       <td className="p-3 font-medium text-amber-800">
-                        {asg.subject}
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div>
+                              {asg.subject}
+                              {asg.role && asg.role !== 'Utama' && (
+                                <span className={`ml-1.5 text-[10px] font-semibold ${asg.role === 'Cadangan' ? 'text-amber-700' : 'text-blue-700'}`}>
+                                  ({asg.role})
+                                </span>
+                              )}
+                            </div>
+                            {(() => {
+                              const progObj = TRAINING_PROGRAMS.find(p => p.id === asg.programId);
+                              const cls = classifySubjectForWiGrade(asg.subject, progObj);
+                              return (
+                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${cls.badgeColor}`}>
+                                    Ranah Ahli {cls.recommendedGrade}
+                                  </span>
+                                  {asg.jfSuitabilityMatch && !asg.isExternal && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                                      {asg.jfSuitabilityMatch}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                          {onOpenHanjarForSubject && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenHanjarForSubject(asg.subject, asg.programId, asg.lecturerName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold shrink-0 cursor-pointer"
+                              title="Simpan / Lihat Embed Bahan Ajar (Hanjar) Google Drive"
+                            >
+                              <FolderOpen className="w-3 h-3 text-emerald-600" />
+                              <span>Hanjar Drive</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3 text-slate-600">
                         <div>{asg.room || 'Salemba'}</div>
                         <div className="text-[10px] text-slate-400 font-mono">{asg.dateAssigned}</div>
                       </td>
                       <td className="p-3 text-right">
-                        <button
-                          onClick={() => onRemoveAssignment(asg.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                          title="Hapus Penugasan"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1 justify-end">
+                          {!asg.isExternal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const lecObj = LECTURERS_DATA.find(l => l.id === asg.lecturerId);
+                                if (lecObj) setWorkloadEditorLecturer(lecObj);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition cursor-pointer whitespace-nowrap"
+                              title="Edit Beban, Materi & Jam Mengajar (JP)"
+                            >
+                              Edit JP ({getAssignmentEffectiveJp(asg)} JP)
+                            </button>
+                          )}
+                          <button
+                            onClick={() => onRemoveAssignment(asg.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                            title="Hapus Penugasan"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2032,6 +2737,27 @@ export const LecturersView: React.FC<LecturersViewProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {/* Workload & JP Editor Modal */}
+      {workloadEditorLecturer && (
+        <WorkloadEditorModal
+          lecturer={workloadEditorLecturer}
+          assignments={assignments}
+          preferencesMap={preferencesMap}
+          onClose={() => setWorkloadEditorLecturer(null)}
+          onUpdateAssignments={(next, notice) => {
+            if (onUpdateAssignmentsProp) {
+              onUpdateAssignmentsProp(next, notice);
+            } else {
+              saveAssignments(next);
+            }
+            if (notice) {
+              setActionSuccessNotice(notice);
+              setTimeout(() => setActionSuccessNotice(null), 6000);
+            }
+          }}
+        />
       )}
 
       {/* Preference Edit Modal */}

@@ -111,7 +111,7 @@ export const RegistrationSimView: React.FC<RegistrationSimViewProps> = ({
       commanderTitle,
       commanderName,
       nominees,
-      dateFormatted: "Jakarta, 5 November 2026"
+      dateFormatted: "Jakarta, 26 November 2026"
     };
 
     onPrintOfficialProposal(letterPayload);

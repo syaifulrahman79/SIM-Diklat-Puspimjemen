@@ -1,20 +1,32 @@
-import React, { useState, useMemo } from 'react';
-import { TrainingProgram, TRAINING_PROGRAMS } from '../data/programsData.ts';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  TrainingProgram,
+  TRAINING_PROGRAMS,
+  getSubjectHierarchyDetails,
+  getSubjectJpFromHierarchy
+} from '../data/programsData.ts';
 import { 
   Lecturer, 
+  LecturerPreference,
   LECTURERS_DATA, 
   ExternalSpeaker, 
   getStoredExternalSpeakers, 
   saveExternalSpeaker,
-  getStoredLecturerPreferences 
+  getStoredLecturerPreferences,
+  getWiGradeStandard,
+  evaluateSubjectSuitabilityForGrade,
+  evaluateWiAssignmentProfileFit,
+  classifySubjectForWiGrade
 } from '../data/lecturersData.ts';
 import { 
   AssignmentRecord, 
-  checkDateOverlap, 
+  AssignmentSpeakerRole,
+  buildAssignmentRecordFromInput,
+  checkProgramDateOverlap, 
   checkSubjectTaken,
   getProgramAssignedSubjects,
-  getStoredAssignments,
-  evaluateAssignmentPreference
+  getProgramSubjectAssignmentsList,
+  getStoredAssignments
 } from '../data/assignmentStore.ts';
 import { 
   X, 
@@ -28,28 +40,40 @@ import {
   Info,
   Star,
   Globe,
-  Plus
+  Plus,
+  Shield
 } from 'lucide-react';
 
 interface AssignmentModalProps {
+  assignments?: AssignmentRecord[];
+  preferencesMap?: Record<number, LecturerPreference>;
   initialProgram?: TrainingProgram | null;
   initialLecturer?: Lecturer | null;
   initialIsExternal?: boolean;
+  initialSubject?: string;
+  initialRole?: AssignmentSpeakerRole;
   onClose: () => void;
   onSaveAssignment: (newRecord: AssignmentRecord) => void;
   onReassignAssignment?: (existingAssignmentId: string, newRecord: AssignmentRecord) => void;
 }
 
 export const AssignmentModal: React.FC<AssignmentModalProps> = ({
+  assignments: assignmentsProp,
+  preferencesMap: preferencesMapProp,
   initialProgram,
   initialLecturer,
   initialIsExternal = false,
+  initialSubject,
+  initialRole,
   onClose,
   onSaveAssignment,
   onReassignAssignment
 }) => {
   const [speakerMode, setSpeakerMode] = useState<'internal' | 'external'>(
     initialIsExternal ? 'external' : 'internal'
+  );
+  const [speakerRole, setSpeakerRole] = useState<AssignmentSpeakerRole>(
+    initialRole || 'Utama'
   );
 
   const [selectedProgramId, setSelectedProgramId] = useState<number>(
@@ -70,9 +94,19 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
   const [newExtInstitution, setNewExtInstitution] = useState('');
   const [newExtExpertise, setNewExtExpertise] = useState('');
 
-  const [selectedSubject, setSelectedSubject] = useState<string>('');
+  const [selectedSubject, setSelectedSubject] = useState<string>(initialSubject || '');
+  const [hoursJp, setHoursJp] = useState<number>(() =>
+    getSubjectJpFromHierarchy(
+      initialProgram ? initialProgram.id : TRAINING_PROGRAMS[0].id,
+      initialSubject || initialProgram?.curriculum.core[0] || TRAINING_PROGRAMS[0].curriculum.core[0] || ''
+    )
+  );
+  const [isHoursCustom, setIsHoursCustom] = useState<boolean>(false);
   const [room, setRoom] = useState<string>('Ruang Kelas Puspimjemenhan');
   const [notes, setNotes] = useState<string>('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [extFormError, setExtFormError] = useState<string | null>(null);
+  const [confirmTakeover, setConfirmTakeover] = useState<boolean>(false);
 
   const currentProgram = TRAINING_PROGRAMS.find(p => p.id === selectedProgramId) || TRAINING_PROGRAMS[0];
   const currentLecturer = LECTURERS_DATA.find(l => l.id === selectedLecturerId) || LECTURERS_DATA[0];
@@ -82,7 +116,10 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
   const activeSpeakerName = speakerMode === 'internal' ? currentLecturer.name : (currentExternal?.name || 'Pemateri Eksternal');
 
   // All existing assignments
-  const existingAssignments = getStoredAssignments();
+  const existingAssignments = useMemo(
+    () => assignmentsProp || getStoredAssignments(),
+    [assignmentsProp]
+  );
 
   // All combined candidate subjects: program's coded curriculum + speaker's competencies
   const candidateSubjects = useMemo(() => {
@@ -117,9 +154,27 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
   // Set default subject if empty
   const activeSubject = selectedSubject || candidateSubjects[0] || "01_01 - Membangun Creative Mindset";
 
-  // Map of taken subjects for the selected program
+  const subjectDetails = useMemo(
+    () => getSubjectHierarchyDetails(currentProgram.id, activeSubject),
+    [currentProgram.id, activeSubject]
+  );
+
+  useEffect(() => {
+    setConfirmTakeover(false);
+    setFormError(null);
+    if (!isHoursCustom) {
+      setHoursJp(subjectDetails.jp);
+    }
+  }, [currentProgram.id, activeSubject, activeSpeakerId, speakerRole, subjectDetails.jp, isHoursCustom]);
+
+  // Map of taken subjects for the selected program (prefers Utama > Pendamping > Cadangan)
   const programAssignedMap = useMemo(() => {
     return getProgramAssignedSubjects(currentProgram.id, existingAssignments);
+  }, [currentProgram.id, existingAssignments]);
+
+  // Full list of assigned speakers (primary + backups + co-teachers) per subject
+  const programSubjectListsMap = useMemo(() => {
+    return getProgramSubjectAssignmentsList(currentProgram.id, existingAssignments);
   }, [currentProgram.id, existingAssignments]);
 
   // Check 1: Duplicate Subject Overlap Check
@@ -132,38 +187,80 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
     );
   }, [currentProgram.id, activeSubject, existingAssignments, activeSpeakerId]);
 
-  // Check 2: Date Overlap Conflict Check
+  const isBlocked = Boolean(
+    subjectTakenStatus.isSameLecturerAlreadyAssigned ||
+      (subjectTakenStatus.isTaken && speakerRole === 'Utama')
+  );
+
+  // Check 2: Date Overlap Conflict Check (skip Cadangan standby entries)
   const conflictingAssignment = existingAssignments.find(asg => {
     if (asg.lecturerId !== activeSpeakerId) return false;
     if (asg.programId === currentProgram.id) return false;
+    if (asg.role === 'Cadangan') return false;
 
     const otherProgram = TRAINING_PROGRAMS.find(p => p.id === asg.programId);
     if (!otherProgram) return false;
 
-    return checkDateOverlap(currentProgram.startDate, currentProgram.endDate, otherProgram.startDate, otherProgram.endDate);
+    return checkProgramDateOverlap(currentProgram, otherProgram);
   });
 
-  // Vacant subjects in this program
-  const vacantSubjects = candidateSubjects.filter(s => !programAssignedMap.has(s.trim().toLowerCase()));
+  // Vacant subjects in this program (no primary speaker yet)
+  const vacantSubjects = candidateSubjects.filter(s => {
+    const list = programSubjectListsMap.get(s.trim().toLowerCase()) || [];
+    return !list.some(r => !r.role || r.role === 'Utama');
+  });
 
-  const preferencesMap = useMemo(() => getStoredLecturerPreferences(), []);
+  const preferencesMap = useMemo(
+    () => preferencesMapProp || getStoredLecturerPreferences(),
+    [preferencesMapProp]
+  );
   const currentPref = speakerMode === 'internal' ? preferencesMap[currentLecturer.id] : undefined;
 
+  const topRecommendedLecturers = useMemo(() => {
+    if (speakerMode !== 'internal') return [];
+    const targetSubject = activeSubject || currentProgram.name;
+    const programById = new Map(TRAINING_PROGRAMS.map(p => [p.id, p]));
+    return LECTURERS_DATA.map(lec => {
+      const fit = evaluateWiAssignmentProfileFit(targetSubject, currentProgram, lec, preferencesMap[lec.id]);
+      const std = getWiGradeStandard(lec.grade);
+      const hasConflict = existingAssignments.some(asg => {
+        if (asg.lecturerId !== lec.id || asg.programId === currentProgram.id || asg.role === 'Cadangan') {
+          return false;
+        }
+        const otherProgram = programById.get(asg.programId);
+        return otherProgram ? checkProgramDateOverlap(currentProgram, otherProgram) : false;
+      });
+      return { lec, fit, gradeKey: std.gradeKey, hasConflict };
+    })
+      .sort((a, b) => {
+        if (a.hasConflict !== b.hasConflict) return a.hasConflict ? 1 : -1;
+        if (a.fit.isDomainMismatch !== b.fit.isDomainMismatch) return a.fit.isDomainMismatch ? 1 : -1;
+        if (b.fit.rawProfileScore !== a.fit.rawProfileScore) return b.fit.rawProfileScore - a.fit.rawProfileScore;
+        return a.lec.id - b.lec.id;
+      })
+      .slice(0, 5);
+  }, [speakerMode, activeSubject, currentProgram, preferencesMap, existingAssignments]);
+
   const handleCreateNewExternalSpeaker = () => {
-    if (!newExtName.trim() || !newExtInstitution.trim()) {
-      alert('Mohon isi Nama Pemateri Eksternal dan Instansi/Satker Asal!');
+    const satkerInput = (newExtInstitution.trim() || newExtName.trim());
+    if (!satkerInput) {
+      setExtFormError('Mohon isi Nama Satker / Instansi Pemateri Eksternal terlebih dahulu.');
       return;
     }
+    setExtFormError(null);
     const nextId = Math.max(900, ...externalSpeakers.map(s => s.id)) + 1;
+    const formattedSatkerName = satkerInput.toLowerCase().startsWith('pemateri')
+      ? satkerInput
+      : `Pemateri Satker ${satkerInput}`;
     const newSpeaker: ExternalSpeaker = {
       id: nextId,
-      name: newExtName.trim(),
-      rankTitle: newExtRankTitle.trim() || 'Narasumber Ahli / Praktisi',
-      institution: newExtInstitution.trim(),
-      specialization: newExtExpertise.trim() || 'Keahlian Spesialis Eksternal',
+      name: formattedSatkerName,
+      rankTitle: newExtRankTitle.trim() || `Tim Pengajar / Narasumber Satker ${satkerInput}`,
+      institution: satkerInput,
+      specialization: newExtExpertise.trim() || 'Keahlian Spesialis Satker Eksternal',
       subjects: [activeSubject],
-      phone: `0811-9001-${nextId}`,
-      email: `narasumber.${nextId}@mitra.go.id`
+      phone: `Satker ${satkerInput}`,
+      email: `info@satker-mitra.go.id`
     };
     saveExternalSpeaker(newSpeaker);
     setExternalSpeakers(getStoredExternalSpeakers());
@@ -176,41 +273,58 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
   };
 
   const handleSave = () => {
-    if (subjectTakenStatus.isTaken) {
-      alert(`PENUGASAN DITOLAK!\n\nMata pelatihan "${activeSubject}" pada program "${currentProgram.name}" sudah terisi oleh ${subjectTakenStatus.assignedRecord?.lecturerName}.\n\nSilakan pilih mata pelatihan lain yang masih tersedia.`);
+    if (subjectTakenStatus.isSameLecturerAlreadyAssigned) {
+      setFormError(
+        `PENUGASAN DITOLAK: ${activeSpeakerName} sudah terdaftar pada mata pelatihan "${activeSubject}" di program "${currentProgram.name}". Pilih pemateri lain atau materi lain.`
+      );
       return;
     }
+    if (subjectTakenStatus.isTaken && speakerRole === 'Utama') {
+      setFormError(
+        `SLOT UTAMA TERISI: Mata pelatihan "${activeSubject}" pada "${currentProgram.name}" sudah diampu oleh ${subjectTakenStatus.assignedRecord?.lecturerName}. Pilih peran Cadangan / Pendamping, atau gunakan tombol Alihkan Slot Utama.`
+      );
+      return;
+    }
+    setFormError(null);
+
+    const effectiveJp = Math.max(1, Number(hoursJp) || subjectDetails.jp || 4);
+    const idSuffix = `${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 10)}`;
 
     if (speakerMode === 'internal') {
-      const evalResult = evaluateAssignmentPreference(activeSubject, currentLecturer.id, preferencesMap);
-
-      const newRecord: AssignmentRecord = {
-        id: `ASG-${Date.now().toString().slice(-4)}`,
-        lecturerId: currentLecturer.id,
-        lecturerName: currentLecturer.name,
-        programId: currentProgram.id,
-        programName: currentProgram.name,
-        subject: activeSubject,
-        dateAssigned: currentProgram.startDate,
-        room,
-        sessionNotes: notes || `Penugasan Mengajar WI Internal Puspimjemenhan BPSDM Han Kemhan RI pada mata diklat ${activeSubject}`,
-        preferenceRank: evalResult.rank,
-        isPreferenceMatch: evalResult.isMatch,
-        isExternal: false
-      };
-
-      onSaveAssignment(newRecord);
+      const built = buildAssignmentRecordFromInput(
+        {
+          id: `ASG-${idSuffix}`,
+          lecturerId: currentLecturer.id,
+          programId: currentProgram.id,
+          subject: activeSubject,
+          role: speakerRole,
+          hoursJp: effectiveJp,
+          subMateriList: subjectDetails.subSubMateris,
+          room,
+          sessionNotes: notes,
+          isHoursManuallyEdited: isHoursCustom
+        },
+        preferencesMap
+      );
+      if (built) {
+        onSaveAssignment(built);
+      }
     } else {
       const newRecord: AssignmentRecord = {
-        id: `ASG-EXT-${Date.now().toString().slice(-4)}`,
+        id: `ASG-EXT-${idSuffix}`,
         lecturerId: currentExternal.id,
         lecturerName: currentExternal.name,
         programId: currentProgram.id,
         programName: currentProgram.name,
         subject: activeSubject,
+        role: speakerRole,
         dateAssigned: currentProgram.startDate,
         room,
         sessionNotes: notes || `Alokasi Pemateri Eksternal (${currentExternal.institution}) di luar Satker Puspimjemenhan BPSDM Han Kemhan RI`,
+        hoursJp: effectiveJp,
+        curriculumJp: subjectDetails.jp,
+        subMateriList: subjectDetails.subSubMateris,
+        isHoursManuallyEdited: isHoursCustom,
         preferenceRank: 'Narasumber Eksternal',
         isPreferenceMatch: true,
         isExternal: true,
@@ -225,14 +339,39 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
 
   const handleTakeover = () => {
     if (!subjectTakenStatus.assignedRecord) return;
-    const confirmTransfer = window.confirm(
-      `Konfirmasi Pengalihan Penugasan:\n\nApakah Anda yakin ingin mengalihkan materi "${activeSubject}" dari ${subjectTakenStatus.assignedRecord.lecturerName} kepada ${activeSpeakerName}?`
-    );
-    if (!confirmTransfer) return;
+    if (!confirmTakeover) {
+      setConfirmTakeover(true);
+      return;
+    }
 
-    const evalResult = speakerMode === 'internal'
-      ? evaluateAssignmentPreference(activeSubject, currentLecturer.id, preferencesMap)
-      : { rank: 'Narasumber Eksternal' as const, isMatch: true };
+    const effectiveJp = Math.max(1, Number(hoursJp) || subjectDetails.jp || 4);
+
+    if (speakerMode === 'internal') {
+      const built = buildAssignmentRecordFromInput(
+        {
+          id: subjectTakenStatus.assignedRecord.id,
+          lecturerId: currentLecturer.id,
+          programId: currentProgram.id,
+          subject: activeSubject,
+          role: 'Utama',
+          hoursJp: effectiveJp,
+          subMateriList: subjectDetails.subSubMateris,
+          room,
+          sessionNotes: notes || `Pengalihan tugas materi dari ${subjectTakenStatus.assignedRecord.lecturerName}`,
+          isHoursManuallyEdited: isHoursCustom
+        },
+        preferencesMap
+      );
+      if (built) {
+        if (onReassignAssignment) {
+          onReassignAssignment(subjectTakenStatus.assignedRecord.id, built);
+        } else {
+          onSaveAssignment(built);
+        }
+      }
+      onClose();
+      return;
+    }
 
     const newRecord: AssignmentRecord = {
       id: subjectTakenStatus.assignedRecord.id,
@@ -241,14 +380,19 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
       programId: currentProgram.id,
       programName: currentProgram.name,
       subject: activeSubject,
+      role: 'Utama',
       dateAssigned: currentProgram.startDate,
       room,
       sessionNotes: notes || `Pengalihan tugas materi dari ${subjectTakenStatus.assignedRecord.lecturerName}`,
-      preferenceRank: evalResult.rank,
-      isPreferenceMatch: evalResult.isMatch,
-      isExternal: speakerMode === 'external',
-      externalInstitution: speakerMode === 'external' ? currentExternal?.institution : undefined,
-      externalRankTitle: speakerMode === 'external' ? currentExternal?.rankTitle : undefined
+      hoursJp: effectiveJp,
+      curriculumJp: subjectDetails.jp,
+      subMateriList: subjectDetails.subSubMateris,
+      isHoursManuallyEdited: isHoursCustom,
+      preferenceRank: 'Narasumber Eksternal',
+      isPreferenceMatch: true,
+      isExternal: true,
+      externalInstitution: currentExternal?.institution,
+      externalRankTitle: currentExternal?.rankTitle
     };
 
     if (onReassignAssignment) {
@@ -304,7 +448,7 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
               }`}
             >
               <UserCheck className="w-4 h-4 text-amber-400" />
-              <span>Widyaiswara Internal (60 WI)</span>
+              <span>Widyaiswara Internal ({LECTURERS_DATA.length} WI)</span>
             </button>
             <button
               type="button"
@@ -320,82 +464,193 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
             </button>
           </div>
 
-          {/* CRITICAL REJECTION ALERT BANNER (IF SUBJECT ALREADY TAKEN) */}
-          {subjectTakenStatus.isTaken && (
-            <div className="p-4 rounded-xl bg-red-50 border-2 border-red-500 text-red-950 space-y-2.5 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-red-800 font-extrabold text-xs sm:text-sm uppercase tracking-wide">
-                  <XCircle className="w-5 h-5 text-red-600 shrink-0" />
-                  <span>NOTIFIKASI: PENUGASAN DITOLAK (MATERI SUDAH TERISI)</span>
+          {/* Speaker Role Selector (Utama / Cadangan / Pendamping) */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 block">
+              Peran Pemateri (Multi-WI / Slot Cadangan):
+            </label>
+            <div className="p-1 rounded-xl bg-slate-100 border border-slate-200 grid grid-cols-3 gap-1">
+              {(
+                [
+                  { value: 'Utama', label: 'Pemateri Utama' },
+                  { value: 'Cadangan', label: 'Cadangan (Standby)' },
+                  { value: 'Pendamping', label: 'Pendamping (Tim)' }
+                ] as const
+              ).map(opt => {
+                const active = speakerRole === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSpeakerRole(opt.value)}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      active
+                        ? opt.value === 'Cadangan'
+                          ? 'bg-amber-600 text-white'
+                          : opt.value === 'Pendamping'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Cadangan bersifat standby (tidak menambah beban JP aktif &amp; tidak memicu benturan jadwal). Pendamping mengajar bersama (co-teaching).
+            </p>
+          </div>
+
+          {/* SUBJECT SLOT STATUS BANNER */}
+          {subjectTakenStatus.isSameLecturerAlreadyAssigned ? (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-950 flex items-start gap-2.5">
+              <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-bold text-xs text-red-900">
+                  Pemateri Sudah Terdaftar pada Materi Ini
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-600 text-white">
-                  TERTOLAK
-                </span>
+                <p className="text-xs text-red-800 leading-relaxed">
+                  <strong>{activeSpeakerName}</strong> sudah tercatat sebagai pengampu pada mata pelatihan{' '}
+                  <strong>&ldquo;{activeSubject}&rdquo;</strong> di <strong>{currentProgram.code}</strong>. Pilih pemateri lain atau mata pelatihan lain.
+                </p>
+              </div>
+            </div>
+          ) : subjectTakenStatus.isTaken && speakerRole === 'Utama' ? (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-bold text-xs sm:text-sm text-amber-950">
+                    Slot Pemateri Utama Sudah Terisi oleh {subjectTakenStatus.assignedRecord?.lecturerName}
+                  </div>
+                  <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+                    Mata pelatihan <strong>&ldquo;{activeSubject}&rdquo;</strong> pada <strong>{currentProgram.code}</strong> sudah memiliki pemateri utama
+                    {subjectTakenStatus.assignedRecord?.isExternal && subjectTakenStatus.assignedRecord.externalInstitution
+                      ? ` (${subjectTakenStatus.assignedRecord.externalInstitution})`
+                      : ''}. Anda tetap dapat menambahkan <strong>{activeSpeakerName.split(',')[0]}</strong> sebagai Cadangan atau Pendamping, atau mengalihkan slot utama.
+                  </p>
+                </div>
               </div>
 
-              <p className="text-xs text-red-900 leading-relaxed">
-                Mata pelatihan <strong>"{activeSubject}"</strong> pada program <strong>"{currentProgram.code} - {currentProgram.name}"</strong> sudah terisi dan resmi ditugaskan kepada:
-              </p>
-
-              <div className="p-3 rounded-lg bg-white border border-red-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-red-950 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                    <span>{subjectTakenStatus.assignedRecord?.lecturerName}</span>
-                    {subjectTakenStatus.assignedRecord?.isExternal && (
-                      <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                        Pemateri Eksternal ({subjectTakenStatus.assignedRecord.externalInstitution})
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-slate-500 block text-[11px] mt-0.5">
-                    Lokasi: {subjectTakenStatus.assignedRecord?.room || 'Salemba'} • Tanggal: {subjectTakenStatus.assignedRecord?.dateAssigned}
-                  </span>
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <button
                   type="button"
-                  onClick={handleTakeover}
-                  className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition cursor-pointer"
+                  onClick={() => setSpeakerRole('Cadangan')}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Alihkan ke {activeSpeakerName.split(',')[0]}
+                  Jadikan Cadangan (Standby)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSpeakerRole('Pendamping')}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Jadikan Pendamping (Tim)
+                </button>
+                {confirmTakeover ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleTakeover}
+                      className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Konfirmasi Alihkan ke {activeSpeakerName.split(',')[0]}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmTakeover(false)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Batal
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleTakeover}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-bold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Alihkan Slot Utama
+                  </button>
+                )}
               </div>
+
+              {(subjectTakenStatus.allRecords?.length || 0) > 0 && (
+                <div className="pt-1.5 border-t border-amber-200 text-[11px] text-amber-900">
+                  <span className="font-semibold">Tim terdaftar saat ini: </span>
+                  {subjectTakenStatus.allRecords!
+                    .map(r => `${r.lecturerName.split(',')[0]} (${r.role || 'Utama'})`)
+                    .join(' · ')}
+                </div>
+              )}
 
               {/* Vacant subjects suggestions */}
               {vacantSubjects.length > 0 && (
                 <div className="pt-1">
                   <span className="text-[11px] font-bold text-slate-700 block mb-1.5">
-                    Materi Kode Matriks yang Masih Kosong / Tersedia di Diklat Ini:
+                    Atau pilih materi yang slot utamanya masih kosong di diklat ini:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {vacantSubjects.map((vs, vidx) => (
+                    {vacantSubjects.slice(0, 8).map((vs, vidx) => (
                       <button
                         key={vidx}
                         type="button"
                         onClick={() => setSelectedSubject(vs)}
-                        className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-medium transition cursor-pointer flex items-center gap-1"
+                        className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-medium transition cursor-pointer flex items-center gap-1"
                       >
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        <span>{vs}</span>
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span className="truncate max-w-[240px]">{vs}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
             </div>
-          )}
+          ) : (subjectTakenStatus.allRecords?.length || 0) > 0 ? (
+            <div className="p-3 rounded-xl bg-slate-50 border border-blue-200 text-slate-800 flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-0.5">
+                {subjectTakenStatus.isTaken ? (
+                  <div>
+                    Menambahkan sebagai <strong className="text-blue-900">{speakerRole}</strong> — Pemateri Utama tetap:{' '}
+                    <strong>{subjectTakenStatus.assignedRecord?.lecturerName}</strong>.
+                  </div>
+                ) : (
+                  <div>
+                    Slot pemateri utama masih kosong. Anda menambahkan sebagai <strong>{speakerRole}</strong>.
+                  </div>
+                )}
+                <div className="text-[11px] text-slate-600">
+                  Tim terdaftar: {subjectTakenStatus.allRecords!
+                    .map(r => `${r.lecturerName.split(',')[0]} (${r.role || 'Utama'})`)
+                    .join(' · ')}
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {/* Date Conflict Alert */}
           {conflictingAssignment && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className={`p-3.5 rounded-xl border flex items-start gap-3 ${
+              speakerRole === 'Cadangan'
+                ? 'bg-slate-50 border-slate-300 text-slate-800'
+                : 'bg-amber-50 border-amber-300 text-amber-950'
+            }`}>
+              <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${
+                speakerRole === 'Cadangan' ? 'text-slate-500' : 'text-amber-600'
+              }`} />
               <div>
-                <h4 className="font-bold text-xs text-amber-950">
-                  Peringatan Irisan Tanggal Kegiatan (Schedule Date Overlap)
+                <h4 className="font-bold text-xs">
+                  {speakerRole === 'Cadangan'
+                    ? 'Catatan: Irisan Tanggal (Mode Cadangan / Standby)'
+                    : 'Peringatan Irisan Tanggal Kegiatan (Schedule Date Overlap)'}
                 </h4>
-                <p className="text-xs text-amber-900 mt-1">
-                  <strong>{activeSpeakerName}</strong> sudah tercatat mengajar pada program:{' '}
+                <p className="text-xs mt-1">
+                  <strong>{activeSpeakerName}</strong> sudah tercatat mengajar aktif pada program:{' '}
                   <strong>{conflictingAssignment.programName}</strong> pada rentang tanggal yang berdekatan/beririsan.
+                  {speakerRole === 'Cadangan' && ' Karena peran Cadangan bersifat standby, entri ini tidak dihitung sebagai konflik jadwal.'}
                 </p>
               </div>
             </div>
@@ -421,6 +676,52 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                   </option>
                 ))}
               </select>
+              {topRecommendedLecturers.length > 0 && (
+                <div className="mt-2 pt-2 border-t border-slate-100 space-y-1.5">
+                  <div className="text-[10px] font-semibold text-slate-600">
+                    Rekomendasi WI Paling Sesuai:
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {topRecommendedLecturers.map(({ lec, fit, gradeKey, hasConflict }) => {
+                      const isSelected = lec.id === selectedLecturerId;
+                      return (
+                        <button
+                          key={lec.id}
+                          type="button"
+                          onClick={() => setSelectedLecturerId(lec.id)}
+                          title={`${lec.name} · Ahli ${gradeKey} · ${fit.summaryLine}`}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] transition cursor-pointer whitespace-nowrap shrink-0 ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900 font-semibold'
+                              : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'
+                          }`}
+                        >
+                          <span className="truncate max-w-[160px]">{lec.name}</span>
+                          <span className={isSelected ? 'text-slate-300' : 'text-slate-500'}>
+                            · Ahli {gradeKey}
+                          </span>
+                          <span className={`font-semibold tabular-nums ${
+                            isSelected
+                              ? 'text-amber-300'
+                              : fit.fitPercent >= 70
+                              ? 'text-emerald-700'
+                              : fit.fitPercent >= 50
+                              ? 'text-blue-700'
+                              : 'text-amber-700'
+                          }`}>
+                            · {fit.fitPercent}%
+                          </span>
+                          {hasConflict && (
+                            <span className={`font-semibold ${isSelected ? 'text-amber-300' : 'text-amber-700'}`}>
+                              · Konflik
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3">
@@ -446,41 +747,45 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
 
               {showAddExternalForm ? (
                 <div className="p-3 rounded-xl bg-white border border-amber-300 space-y-2.5">
-                  <div className="text-xs font-bold text-slate-900">Tambah Data Pemateri Eksternal Baru:</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="text-xs font-bold text-slate-900">Tambah Satker Pemateri Eksternal Baru (Tanpa Nama Simulasi):</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       type="text"
-                      placeholder="Nama Lengkap & Gelar Pemateri *"
-                      value={newExtName}
-                      onChange={(e) => setNewExtName(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Instansi / Satker Asal (Mis: BSSN / LAN RI) *"
+                      placeholder="Nama Satker / Instansi Asal (Mis: BSSN RI / LAN RI / Pusdatin) *"
                       value={newExtInstitution}
-                      onChange={(e) => setNewExtInstitution(e.target.value)}
+                      onChange={(e) => {
+                        setNewExtInstitution(e.target.value);
+                        setNewExtName(`Pemateri Satker ${e.target.value}`);
+                      }}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                     />
                     <input
                       type="text"
-                      placeholder="Jabatan / Pangkat (Mis: Direktur / Pakar)"
+                      placeholder="Unit / Direktorat Satker (Opsional)"
                       value={newExtRankTitle}
                       onChange={(e) => setNewExtRankTitle(e.target.value)}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                     />
                     <input
                       type="text"
-                      placeholder="Bidang Keahlian Spesialis"
+                      placeholder="Bidang Substansi / Spesialisasi"
                       value={newExtExpertise}
                       onChange={(e) => setNewExtExpertise(e.target.value)}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                     />
                   </div>
+                  {extFormError && (
+                    <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 font-medium">
+                      {extFormError}
+                    </p>
+                  )}
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowAddExternalForm(false)}
+                      onClick={() => {
+                        setShowAddExternalForm(false);
+                        setExtFormError(null);
+                      }}
                       className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
                     >
                       Batal
@@ -490,14 +795,14 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                       onClick={handleCreateNewExternalSpeaker}
                       className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
                     >
-                      Simpan &amp; Pilih Pemateri Eksternal
+                      Simpan &amp; Pilih Satker Eksternal
                     </button>
                   </div>
                 </div>
               ) : (
                 <div>
                   <label className="text-[11px] font-bold text-amber-950 block mb-1">
-                    Pilih Pemateri / Narasumber Eksternal Terdaftar ({externalSpeakers.length} Pakar):
+                    Pilih Satker Pemateri Eksternal Terdaftar ({externalSpeakers.length} Satker/Instansi):
                   </label>
                   <select
                     value={selectedExternalId}
@@ -506,7 +811,7 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                   >
                     {externalSpeakers.map(ext => (
                       <option key={ext.id} value={ext.id}>
-                        [EKSTERNAL] {ext.name} — {ext.institution} ({ext.specialization})
+                        {ext.name} — ({ext.specialization})
                       </option>
                     ))}
                   </select>
@@ -514,10 +819,10 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                     <div className="mt-2 p-2.5 rounded-lg bg-white border border-amber-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-slate-900">{currentExternal.name}</span>
-                        <span className="text-slate-500 block">{currentExternal.rankTitle} • Instansi: <strong className="text-amber-900">{currentExternal.institution}</strong></span>
+                        <span className="text-slate-500 block">{currentExternal.rankTitle} • Satker Asal: <strong className="text-amber-900">{currentExternal.institution}</strong></span>
                       </div>
                       <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
-                        Keahlian: {currentExternal.specialization}
+                        Substansi: {currentExternal.specialization}
                       </span>
                     </div>
                   )}
@@ -526,36 +831,149 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
             </div>
           )}
 
-          {/* Lecturer Stated Preference Card (Only for Internal WI) */}
-          {speakerMode === 'internal' && currentPref && (
-            <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs space-y-2 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
-                  <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
-                  Identifikasi Pilihan Materi Widyaiswara:
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900 border border-amber-300">
-                  Satker: Puspimjemenhan BPSDM Han Kemhan RI
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
-                  <span className="text-[10px] text-amber-900 font-bold flex items-center gap-1">
-                    <Star className="w-3 h-3 text-amber-500 fill-amber-400" />
-                    Pilihan Utama (Prioritas 1):
+          {/* Lecturer Stated Preference & Ketentuan Jenjang JF WI Card (Only for Internal WI) */}
+          {speakerMode === 'internal' && (() => {
+            const jfStandard = getWiGradeStandard(currentLecturer.grade);
+            const fit = evaluateWiAssignmentProfileFit(activeSubject, currentProgram, currentLecturer, currentPref);
+            const suitability = fit.suitability;
+            const pillarColor = (status: 'kuat' | 'cukup' | 'kurang') =>
+              status === 'kuat' ? 'text-emerald-700' : status === 'cukup' ? 'text-blue-700' : 'text-amber-700';
+            return (
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
+                    <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                    Identifikasi Pilihan Materi &amp; Ketentuan Jenjang JF WI:
                   </span>
-                  <span className="text-slate-900 font-semibold block mt-0.5">{currentPref.primarySubject}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                    <span className="px-2 py-0.5 rounded font-bold bg-slate-900 text-amber-300">
+                      {jfStandard.fullTitle}
+                    </span>
+                    <span className={`font-bold tabular-nums ${
+                      fit.isDomainMismatch
+                        ? 'text-red-700'
+                        : fit.fitPercent >= 70
+                        ? 'text-emerald-700'
+                        : fit.fitPercent >= 50
+                        ? 'text-blue-700'
+                        : 'text-amber-800'
+                    }`}>
+                      {fit.fitPercent}% · {fit.fitTier}
+                    </span>
+                    <span className={`font-semibold ${
+                      suitability.matchLevel === 'EXACT'
+                        ? 'text-emerald-700'
+                        : suitability.matchLevel === 'COMPATIBLE'
+                        ? 'text-blue-700'
+                        : 'text-amber-800'
+                    }`}>
+                      · {suitability.suitabilityBadge}
+                    </span>
+                  </div>
                 </div>
-                <div className="bg-white/90 p-2 rounded-lg border border-blue-200">
-                  <span className="text-[10px] text-blue-900 font-bold flex items-center gap-1">
-                    <Star className="w-3 h-3 text-blue-500 fill-blue-400" />
-                    Pilihan Pendukung (Prioritas 2):
-                  </span>
-                  <span className="text-slate-900 font-semibold block mt-0.5">{currentPref.secondarySubject}</span>
+                <p className={`text-[10px] leading-snug ${
+                  !suitability.isPasal10Allowed
+                    ? 'text-red-700 font-semibold'
+                    : suitability.requiresWrittenOrder
+                    ? 'text-amber-900'
+                    : 'text-emerald-800'
+                }`}>
+                  {suitability.gradeGapNote}
+                </p>
+                <div className="rounded-lg bg-white border border-slate-200 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 text-[10px]">
+                  <div className="p-2 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-slate-800">Riwayat Tugas</span>
+                      <span className={`font-bold tabular-nums ${pillarColor(fit.pillars.workHistory.status)}`}>
+                        {fit.pillars.workHistory.score}/25
+                      </span>
+                    </div>
+                    <p className="text-slate-600 leading-snug line-clamp-2">
+                      {fit.pillars.workHistory.matched.slice(0, 2).join('; ') || 'Belum tercatat'}
+                    </p>
+                  </div>
+                  <div className="p-2 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-slate-800">Sertifikasi</span>
+                      <span className={`font-bold tabular-nums ${pillarColor(fit.pillars.certification.status)}`}>
+                        {fit.pillars.certification.score}/25
+                      </span>
+                    </div>
+                    <p className="text-slate-600 leading-snug line-clamp-2">
+                      {fit.pillars.certification.matched.slice(0, 2).join('; ') || 'Belum tercatat'}
+                    </p>
+                  </div>
+                  <div className="p-2 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-slate-800">Keahlian</span>
+                      <span className={`font-bold tabular-nums ${pillarColor(fit.pillars.competency.status)}`}>
+                        {fit.pillars.competency.score}/25
+                      </span>
+                    </div>
+                    <p className="text-slate-600 leading-snug line-clamp-2">
+                      {fit.pillars.competency.matched.slice(0, 2).join('; ') || 'Belum tercatat'}
+                    </p>
+                  </div>
+                  <div className="p-2 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-slate-800">Ranah JF WI</span>
+                      <span className={`font-bold tabular-nums ${pillarColor(fit.pillars.gradeRanah.status)}`}>
+                        {fit.pillars.gradeRanah.score}/25
+                      </span>
+                    </div>
+                    <p className="text-slate-600 leading-snug line-clamp-2">
+                      Target Ahli {fit.pillars.gradeRanah.targetGrade} · {fit.pillars.gradeRanah.targetRanahLabel}
+                    </p>
+                  </div>
+                </div>
+                {(suitability.gradeGapNote || fit.isDomainMismatch) && (
+                  <p className={`text-[10px] leading-snug ${
+                    fit.isDomainMismatch
+                      ? 'text-red-700 font-semibold'
+                      : suitability.matchLevel === 'MISMATCH'
+                      ? 'text-amber-900 font-medium'
+                      : 'text-slate-600'
+                  }`}>
+                    {fit.isDomainMismatch
+                      ? `Materi klinis/spesialis medis disarankan diampu Satker RSPAD/Kemenkes. ${suitability.gradeGapNote}`
+                      : suitability.gradeGapNote}
+                  </p>
+                )}
+                {currentPref && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
+                      <span className="text-[10px] text-amber-900 font-bold flex items-center gap-1">
+                        <Star className="w-3 h-3 text-amber-500 fill-amber-400" />
+                        Pilihan Utama (Prioritas 1):
+                      </span>
+                      <span className="text-slate-900 font-semibold block mt-0.5">{currentPref.primarySubject}</span>
+                    </div>
+                    <div className="bg-white/90 p-2 rounded-lg border border-blue-200">
+                      <span className="text-[10px] text-blue-900 font-bold flex items-center gap-1">
+                        <Star className="w-3 h-3 text-blue-500 fill-blue-400" />
+                        Pilihan Pendukung (Prioritas 2):
+                      </span>
+                      <span className="text-slate-900 font-semibold block mt-0.5">{currentPref.secondarySubject}</span>
+                    </div>
+                  </div>
+                )}
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
+                  <div>
+                    <span className="font-bold text-amber-900 block">Ranah Substansi &amp; Kompleksitas:</span>
+                    <p className="text-slate-600 mt-0.5 leading-snug">{jfStandard.ranahSubstansi}</p>
+                  </div>
+                  <div>
+                    <span className="font-bold text-blue-900 block">Fokus Peran Pembelajaran:</span>
+                    <p className="text-slate-600 mt-0.5 leading-snug">{jfStandard.fokusPeran}</p>
+                  </div>
+                  <div>
+                    <span className="font-bold text-emerald-900 block">Luaran / Output Khas Jenjang:</span>
+                    <p className="text-slate-600 mt-0.5 leading-snug">{jfStandard.luaranOutput}</p>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Select Program */}
           <div>
@@ -567,6 +985,7 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
               onChange={(e) => {
                 const newProgId = parseInt(e.target.value);
                 setSelectedProgramId(newProgId);
+                setIsHoursCustom(false);
                 const prog = TRAINING_PROGRAMS.find(p => p.id === newProgId);
                 if (prog && prog.curriculum.core[0]) {
                   setSelectedSubject(prog.curriculum.core[0]);
@@ -582,33 +1001,48 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
             </select>
           </div>
 
-          {/* Select Subject with Status & Preference Indicators */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          {/* Select Subject, Editable JP Hours, & Room */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-700">
-                  Mata Pelatihan &amp; Kode Materi (No Diklat_No Materi):
+                  Mata Pelatihan &amp; Kode Materi:
                 </label>
-                <span className="text-[10px] text-slate-500 font-medium">
+                <span className="text-[10px] text-slate-500 font-medium tabular-nums">
                   {candidateSubjects.length} Materi
                 </span>
               </div>
 
               <select
                 value={activeSubject}
-                onChange={(e) => setSelectedSubject(e.target.value)}
+                onChange={(e) => {
+                  setSelectedSubject(e.target.value);
+                  setIsHoursCustom(false);
+                }}
                 className={`w-full px-3 py-2 text-xs rounded-xl border font-medium transition ${
-                  subjectTakenStatus.isTaken
-                    ? 'border-red-500 bg-red-50/50 text-red-900 focus:ring-red-500'
+                  isBlocked
+                    ? 'border-amber-500 bg-amber-50/50 text-amber-950 focus:ring-amber-500'
                     : 'border-slate-200 bg-slate-50 focus:border-amber-500'
                 }`}
               >
                 {candidateSubjects.map((s, i) => {
-                  const takenRec = programAssignedMap.get(s.trim().toLowerCase());
-                  const isTaken = !!takenRec;
-                  const labelPrefix = isTaken 
-                    ? `[TERISI: ${takenRec.lecturerName.split(',')[0]}${takenRec.isExternal ? ' (Eksternal)' : ''}]` 
-                    : `[TERSEDIA]`;
+                  const normKey = s.trim().toLowerCase();
+                  const subjList = programSubjectListsMap.get(normKey) || [];
+                  const primaryRec = subjList.find(r => !r.role || r.role === 'Utama');
+                  const extraCount = subjList.filter(r => r.role && r.role !== 'Utama').length;
+                  const takenRec = primaryRec || programAssignedMap.get(normKey);
+                  const cls = classifySubjectForWiGrade(s, currentProgram);
+                  const wiGradeKey = speakerMode === 'internal' ? getWiGradeStandard(currentLecturer.grade).gradeKey : null;
+                  const isMatch = wiGradeKey === cls.recommendedGrade;
+                  const sJp = getSubjectJpFromHierarchy(currentProgram.id, s);
+                  const extraTag = extraCount > 0 ? ` · +${extraCount} Tim` : '';
+                  const labelPrefix = primaryRec
+                    ? `[UTAMA: ${primaryRec.lecturerName.split(',')[0]}${primaryRec.isExternal ? ' (Ekst.)' : ''}${extraTag}]`
+                    : takenRec
+                    ? `[${(takenRec.role || 'CADANGAN').toUpperCase()}: ${takenRec.lecturerName.split(',')[0]} · Utama Kosong]`
+                    : isMatch
+                    ? `[TERSEDIA · ★ ${cls.recommendedGrade} · ${sJp} JP]`
+                    : `[TERSEDIA · ${cls.recommendedGrade} · ${sJp} JP]`;
 
                   return (
                     <option key={i} value={s}>
@@ -619,9 +1053,40 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
               </select>
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">
+                  Jam (JP):
+                </label>
+                {isHoursCustom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHoursCustom(false);
+                      setHoursJp(subjectDetails.jp);
+                    }}
+                    className="text-[10px] text-amber-700 hover:underline font-semibold cursor-pointer"
+                  >
+                    Default ({subjectDetails.jp})
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                value={hoursJp}
+                onChange={(e) => {
+                  setHoursJp(Math.max(1, Number(e.target.value) || 1));
+                  setIsHoursCustom(true);
+                }}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold tabular-nums"
+              />
+            </div>
+
+            <div className="sm:col-span-4">
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Ruang Kelas / Kampus Pelaksanaan:
+                Ruang Kelas / Kampus:
               </label>
               <input
                 type="text"
@@ -632,15 +1097,40 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
             </div>
           </div>
 
+          {/* Curriculum 4-Level Sub-Materi Preview */}
+          <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200 text-xs space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-blue-950">
+                Rincian Kurikulum: {subjectDetails.materiTitle || 'Materi Kurikulum'}
+              </span>
+              <span className="font-mono font-bold text-blue-800 tabular-nums">
+                Standar Kurikulum: {subjectDetails.jp} JP
+                {subjectDetails.subSubMateris.length > 0
+                  ? ` · ${subjectDetails.subSubMateris.length} Sub-Sub Materi`
+                  : ''}
+              </span>
+            </div>
+            {subjectDetails.subSubMateris.length > 0 && (
+              <p className="text-[11px] text-slate-700 leading-relaxed">
+                {subjectDetails.subSubMateris.join(' · ')}
+              </p>
+            )}
+          </div>
+
           {/* Status Mapping Matrix Pills in this Program */}
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
             <span className="font-bold text-slate-700 text-[11px] block">
-              Status Ketersediaan Kode Materi pada {currentProgram.code}:
+              Status Ketersediaan Kode Materi &amp; Ranah JF WI pada {currentProgram.code}:
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] max-h-40 overflow-y-auto pr-1">
               {candidateSubjects.map((subj, idx) => {
-                const taken = programAssignedMap.get(subj.trim().toLowerCase());
-                const isSelected = activeSubject.trim().toLowerCase() === subj.trim().toLowerCase();
+                const normKey = subj.trim().toLowerCase();
+                const subjList = programSubjectListsMap.get(normKey) || [];
+                const primaryRec = subjList.find(r => !r.role || r.role === 'Utama');
+                const extraCount = subjList.filter(r => r.role && r.role !== 'Utama').length;
+                const taken = primaryRec || programAssignedMap.get(normKey);
+                const isSelected = activeSubject.trim().toLowerCase() === normKey;
+                const cls = classifySubjectForWiGrade(subj, currentProgram);
 
                 return (
                   <button
@@ -650,25 +1140,33 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                     className={`p-2 rounded-lg border text-left flex items-start justify-between gap-1.5 transition cursor-pointer ${
                       isSelected
                         ? 'ring-2 ring-amber-500 bg-amber-50 border-amber-300'
-                        : taken
-                        ? 'bg-red-50/40 border-red-200 text-red-900'
+                        : primaryRec
+                        ? speakerRole === 'Utama'
+                          ? 'bg-amber-50/40 border-amber-200 text-slate-900'
+                          : 'bg-white border-slate-200 hover:border-blue-300 text-slate-900'
                         : 'bg-white border-slate-200 hover:border-emerald-300'
                     }`}
                   >
                     <div className="min-w-0">
                       <span className="font-semibold block truncate">{subj}</span>
                       <span className="text-[10px] text-slate-500 block truncate">
-                        {taken ? `Diampu: ${taken.lecturerName}${taken.isExternal ? ` (${taken.externalInstitution})` : ''}` : 'Status: Tersedia / Kosong'}
+                        {taken
+                          ? `${taken.role && taken.role !== 'Utama' ? `${taken.role}: ` : 'Utama: '}${taken.lecturerName}${taken.isExternal ? ` (${taken.externalInstitution})` : ''}`
+                          : `Ranah Ahli ${cls.recommendedGrade} (${cls.ranahLabel.split(',')[0]})`}
                       </span>
                     </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      {taken ? (
-                        <span className="text-[9px] font-bold text-red-700 bg-red-100 px-1.5 py-0.5 rounded">
-                          Terisi
+                    <div className="flex flex-col items-end gap-0.5 shrink-0 text-[10px] font-bold tabular-nums whitespace-nowrap">
+                      {primaryRec ? (
+                        <span className={speakerRole === 'Utama' ? 'text-amber-800' : 'text-emerald-700'}>
+                          Terisi{extraCount > 0 ? ` · +${extraCount}` : ''}
+                        </span>
+                      ) : extraCount > 0 ? (
+                        <span className="text-blue-700">
+                          Kosong · +{extraCount} Cad.
                         </span>
                       ) : (
-                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
-                          Kosong
+                        <span className="text-emerald-700">
+                          Kosong · {cls.recommendedGrade}
                         </span>
                       )}
                     </div>
@@ -702,6 +1200,11 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
               Plt. Kapuspimjemenhan: Laksma TNI Anis Rusdiyono, S.T., M.M.
             </span>
           </div>
+          {formError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs font-medium">
+              {formError}
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
@@ -713,27 +1216,37 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
             Batal
           </button>
 
-          {subjectTakenStatus.isTaken ? (
+          {isBlocked ? (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-red-700 font-bold hidden sm:inline">
-                ⚠️ Penambahan Ditolak (Sudah Terisi)
+              <span className="text-xs text-amber-800 font-bold hidden sm:inline">
+                {subjectTakenStatus.isSameLecturerAlreadyAssigned
+                  ? 'Pemateri sudah terdaftar pada materi ini'
+                  : 'Slot utama terisi — pilih Cadangan/Pendamping atau Alihkan'}
               </span>
               <button
                 disabled={true}
-                className="px-4 py-2 rounded-xl bg-red-200 text-red-700 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed border border-red-300 opacity-80"
+                className="px-4 py-2 rounded-xl bg-slate-200 text-slate-500 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed border border-slate-300 whitespace-nowrap shrink-0"
               >
-                <Ban className="w-4 h-4 text-red-600" />
-                <span>Penugasan Ditolak</span>
+                <Ban className="w-4 h-4" />
+                <span>
+                  {subjectTakenStatus.isSameLecturerAlreadyAssigned ? 'Sudah Terdaftar' : 'Slot Utama Terisi'}
+                </span>
               </button>
             </div>
           ) : (
             <button
               onClick={handleSave}
-              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <CheckCircle2 className="w-4 h-4 text-amber-400" />
               <span>
-                {speakerMode === 'external' ? 'Simpan Alokasi Pemateri Eksternal' : 'Simpan Surat Penugasan WI'}
+                {speakerRole === 'Cadangan'
+                  ? 'Simpan sebagai Pemateri Cadangan'
+                  : speakerRole === 'Pendamping'
+                  ? 'Simpan sebagai Pemateri Pendamping'
+                  : speakerMode === 'external'
+                  ? 'Simpan Alokasi Pemateri Eksternal'
+                  : 'Simpan Surat Penugasan WI'}
               </span>
             </button>
           )}

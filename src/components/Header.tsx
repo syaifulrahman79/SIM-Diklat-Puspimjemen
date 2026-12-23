@@ -1,6 +1,7 @@
 import React from 'react';
 import { 
   Shield, 
+  ShieldCheck,
   BookOpen, 
   Users, 
   Calendar, 
@@ -13,10 +14,14 @@ import {
   Search,
   ClipboardList,
   Printer,
-  Clock
+  Clock,
+  Scale,
+  FolderOpen,
+  Layers
 } from 'lucide-react';
+import { LECTURERS_DATA } from '../data/lecturersData.ts';
 
-export type ActiveTab = 'dashboard' | 'catalog' | 'rundown' | 'eligibility' | 'wi-form' | 'lecturers' | 'schedule' | 'ai-assistant' | 'registration';
+export type ActiveTab = 'dashboard' | 'catalog' | 'submateri-mapping' | 'compliance' | 'hanjar' | 'rundown' | 'eligibility' | 'wi-form' | 'lecturers' | 'schedule' | 'ai-assistant' | 'registration';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -24,6 +29,7 @@ interface HeaderProps {
   conflictCount: number;
   onOpenSearch?: () => void;
   onOpenPrintRecap?: () => void;
+  onTriggerAutoBalance?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ 
@@ -31,7 +37,8 @@ export const Header: React.FC<HeaderProps> = ({
   setActiveTab, 
   conflictCount, 
   onOpenSearch,
-  onOpenPrintRecap
+  onOpenPrintRecap,
+  onTriggerAutoBalance
 }) => {
   return (
     <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-40 shadow-xl">
@@ -80,13 +87,25 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Pusat Kepemimpinan dan Manajemen Pertahanan • 43 Program Diklat, 60 WI &amp; Pemateri Eksternal
+                Pusat Kepemimpinan dan Manajemen Pertahanan • 43 Program Diklat, {LECTURERS_DATA.length} WI &amp; Pemateri Eksternal
               </p>
             </div>
           </div>
 
-          {/* Print Recap, Search Trigger, AI & Conflict Badge */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Auto-Balance, Print Recap, Search Trigger, AI & Conflict Badge */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            {onTriggerAutoBalance && (
+              <button
+                onClick={onTriggerAutoBalance}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition shadow-md shadow-emerald-500/20 cursor-pointer"
+                title={`Jalankan Otomatis Keberimbangan Tugas ${LECTURERS_DATA.length} WI (TNI & Sipil) + Satker Pemateri Eksternal`}
+              >
+                <Scale className="w-3.5 h-3.5 text-slate-950" />
+                <span className="hidden xl:inline">⚡ Otomatis Keberimbangan Tugas</span>
+                <span className="xl:hidden">⚡ Auto-Berimbang</span>
+              </button>
+            )}
+
             {onOpenPrintRecap && (
               <button
                 onClick={onOpenPrintRecap}
@@ -157,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <ClipboardList className="w-4 h-4 text-amber-400" />
-            <span>Form Identifikasi 60 WI</span>
+            <span>Form Identifikasi {LECTURERS_DATA.length} WI</span>
             <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold">
               TA 2027
             </span>
@@ -173,8 +192,20 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Clock className="w-4 h-4 text-amber-400" />
             <span>Susun Rundown Otomatis</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('hanjar')}
+            className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
+              activeTab === 'hanjar'
+                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <FolderOpen className="w-4 h-4 text-emerald-400" />
+            <span>Bahan Ajar (Hanjar) Drive</span>
             <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
-              Baru
+              Embed
             </span>
           </button>
 
@@ -188,6 +219,30 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <BookOpen className="w-4 h-4" />
             <span>Katalog 43 Diklat</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('submateri-mapping')}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              activeTab === 'submateri-mapping'
+                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Layers className="w-4 h-4 shrink-0" />
+            <span>Mapping Sub-Sub Materi</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('compliance')}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              activeTab === 'compliance'
+                ? 'bg-amber-500 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>Audit Permen 42</span>
           </button>
 
           <button
@@ -226,7 +281,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <Calendar className="w-4 h-4" />
-            <span>Jadwal & Kalender 2027</span>
+            <span>Jadwal &amp; Timetable WI</span>
           </button>
 
           <button

@@ -1,18 +1,53 @@
 import React, { useState, useMemo } from 'react';
-import { TRAINING_PROGRAMS, TrainingProgram } from '../data/programsData.ts';
+import { TRAINING_PROGRAMS, TrainingProgram, getProgramTotalJp, getProgramCurriculumTree } from '../data/programsData.ts';
 import { ParticipantProfile, EligibilityResult } from '../data/eligibilityRules.ts';
-import { X, Printer, Shield, BookOpen, Users, FileText, CheckCircle2, Award, Layers, ClipboardList } from 'lucide-react';
+import { X, Printer, Shield, ShieldCheck, BookOpen, Users, FileText, CheckCircle2, Award, Layers, ClipboardList, CalendarRange } from 'lucide-react';
 import { 
+  AssignmentRecord,
   WorkloadDistributionSummary, 
   getWorkloadDistributionSummary, 
-  getStoredAssignments 
+  getStoredAssignments,
+  getAssignmentEffectiveJp,
+  getLecturerSyncAndOverloadRecommendation,
+  getAllProgramLeadershipRecommendations,
+  ProgramLeadershipOverride
 } from '../data/assignmentStore.ts';
 import { 
   Lecturer, 
+  LecturerPreference,
   getStoredLecturerPreferences, 
   DEFAULT_LECTURER_PREFERENCES,
-  LECTURERS_DATA 
+  LECTURERS_DATA,
+  JF_WI_GRADE_STANDARDS,
+  getWiGradeStandard,
+  evaluateSubjectSuitabilityForGrade
 } from '../data/lecturersData.ts';
+import {
+  SubMateriOverride,
+  getStoredSubMateriOverrides,
+  buildProgramSubMateriMapping,
+  buildAllProgramsSubMateriMapping,
+  getSubMateriMappingSummary,
+  formatJpValue
+} from '../data/subMateriMappingStore.ts';
+import {
+  PERMEN_PANRB_42_META,
+  PERMEN42_GRADE_LIST,
+  AK_JP_RATE_DISCLAIMER,
+  REGULATORY_SCOPE_NOTE,
+  evaluateCrossGradeCompliance,
+  getStoredWrittenOrders,
+  getStoredWiAkAdjustments,
+  getStoredAkJpRates,
+  computeWiAnnualAkSummary,
+  formatAkValue,
+  isOutOfPasal10Limit
+} from '../data/permenPanrb42Data.ts';
+import {
+  MONTHS_2027_META,
+  buildAllWiTimetables,
+  formatMonthListId
+} from '../data/wiTimetableBuilder.ts';
 
 export type PrintDocumentType = 
   | 'syllabus' 
@@ -22,7 +57,10 @@ export type PrintDocumentType =
   | 'program-recap' 
   | 'comprehensive-recap' 
   | 'wi-blank-form' 
-  | 'wi-individual-form';
+  | 'wi-individual-form'
+  | 'submateri-mapping'
+  | 'compliance-audit'
+  | 'wi-timetable';
 
 interface OfficialPrintModalProps {
   type: PrintDocumentType;
@@ -33,6 +71,10 @@ interface OfficialPrintModalProps {
   } | null;
   proposalData?: any | null;
   workloadData?: WorkloadDistributionSummary | null;
+  assignments?: AssignmentRecord[];
+  preferencesMap?: Record<number, LecturerPreference>;
+  leadershipOverrides?: Record<number, ProgramLeadershipOverride>;
+  subMateriOverrides?: Record<string, SubMateriOverride>;
   specificLecturer?: Lecturer | null;
   onClose: () => void;
 }
@@ -43,17 +85,72 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
   eligibilityData,
   proposalData,
   workloadData,
+  assignments: assignmentsProp,
+  preferencesMap: preferencesMapProp,
+  leadershipOverrides,
+  subMateriOverrides: subMateriOverridesProp,
   specificLecturer,
   onClose
 }) => {
   // Document selector state allowing user to toggle between different printable reports
   const [currentDocType, setCurrentDocType] = useState<PrintDocumentType>(type);
+  const [printTimetableWiId, setPrintTimetableWiId] = useState<number>(
+    specificLecturer?.id ?? LECTURERS_DATA[0]?.id ?? 1
+  );
+
+  const effectiveAssignments = useMemo(() => {
+    return assignmentsProp || getStoredAssignments();
+  }, [assignmentsProp]);
+
+  const effectivePrefs = useMemo(() => {
+    return preferencesMapProp || getStoredLecturerPreferences();
+  }, [preferencesMapProp]);
 
   // Fallback to stored assignments if workloadData not passed
   const effectiveWorkloadData: WorkloadDistributionSummary = useMemo(() => {
-    if (workloadData) return workloadData;
-    return getWorkloadDistributionSummary(getStoredAssignments());
-  }, [workloadData]);
+    if (workloadData && !assignmentsProp && !preferencesMapProp) return workloadData;
+    return getWorkloadDistributionSummary(effectiveAssignments, effectivePrefs);
+  }, [workloadData, assignmentsProp, preferencesMapProp, effectiveAssignments, effectivePrefs]);
+
+  const leadershipRecsMap = useMemo(() => {
+    return getAllProgramLeadershipRecommendations(effectiveAssignments, effectivePrefs, leadershipOverrides);
+  }, [effectiveAssignments, effectivePrefs, leadershipOverrides]);
+
+  const [mappingPrintScope, setMappingPrintScope] = useState<number | 'ALL'>(program ? program.id : 'ALL');
+
+  const effectiveSubMateriOverrides = useMemo(() => {
+    return subMateriOverridesProp || getStoredSubMateriOverrides();
+  }, [subMateriOverridesProp]);
+
+  const mappingTargetProgram = useMemo(() => {
+    if (mappingPrintScope === 'ALL') return null;
+    return TRAINING_PROGRAMS.find(p => p.id === mappingPrintScope) || null;
+  }, [mappingPrintScope]);
+
+  const mappingRows = useMemo(() => {
+    if (currentDocType !== 'submateri-mapping') return [];
+    if (mappingTargetProgram) {
+      return buildProgramSubMateriMapping(
+        mappingTargetProgram,
+        effectiveAssignments,
+        effectivePrefs,
+        effectiveSubMateriOverrides
+      );
+    }
+    return buildAllProgramsSubMateriMapping(
+      effectiveAssignments,
+      effectivePrefs,
+      effectiveSubMateriOverrides
+    );
+  }, [currentDocType, mappingTargetProgram, effectiveAssignments, effectivePrefs, effectiveSubMateriOverrides]);
+
+  const mappingSummary = useMemo(() => getSubMateriMappingSummary(mappingRows), [mappingRows]);
+
+  const methodCounts = useMemo(() => ({
+    klasikal: TRAINING_PROGRAMS.filter(p => p.method === 'Klasikal').length,
+    blended: TRAINING_PROGRAMS.filter(p => p.method === 'Blended Learning').length,
+    daring: TRAINING_PROGRAMS.filter(p => p.method === 'Daring (PJJ)').length,
+  }), []);
 
   const triggerPrint = () => {
     window.print();
@@ -118,7 +215,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              <span>1. Rekap Beban 60 WI</span>
+              <span>1. Rekap Beban {LECTURERS_DATA.length} WI</span>
             </button>
 
             <button
@@ -154,7 +251,46 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               }`}
             >
               <ClipboardList className="w-3.5 h-3.5" />
-              <span>4. Blanko Survei Fisik 60 WI</span>
+              <span>4. Blanko Survei Fisik {LECTURERS_DATA.length} WI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentDocType('submateri-mapping')}
+              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
+                currentDocType === 'submateri-mapping'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                  : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>5. Mapping Sub-Sub Materi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentDocType('compliance-audit')}
+              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
+                currentDocType === 'compliance-audit'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                  : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>6. Audit Permen 42/2021</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentDocType('wi-timetable')}
+              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
+                currentDocType === 'wi-timetable'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                  : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>7. Timetable WI</span>
             </button>
 
             {specificLecturer && (
@@ -244,13 +380,232 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
           </div>
 
           {/* ========================================================================= */}
+          {/* DOKUMEN 5: MAPPING REKOMENDASI PEMATERI SUB-SUB MATERI (4-LEVEL)          */}
+          {/* ========================================================================= */}
+          {currentDocType === 'submateri-mapping' && (
+            <div className="space-y-4">
+              {/* Scope Selector (Hidden when printing) */}
+              <div className="print:hidden flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-sans text-xs">
+                <label htmlFor="mapping-print-scope" className="font-semibold text-slate-700">
+                  Cakupan Cetak Mapping Pemateri:
+                </label>
+                <select
+                  id="mapping-print-scope"
+                  value={mappingPrintScope === 'ALL' ? 'ALL' : String(mappingPrintScope)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMappingPrintScope(val === 'ALL' ? 'ALL' : Number(val));
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-medium text-xs max-w-md w-full sm:w-auto"
+                >
+                  <option value="ALL">Semua 43 Program Diklat (Lengkap)</option>
+                  {TRAINING_PROGRAMS.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="text-center mb-4">
+                <h2 className="font-bold text-base uppercase underline tracking-wide">
+                  MATRIKS MAPPING PEMATERI SUB-SUB MATERI TA 2027
+                </h2>
+                <span className="font-sans text-xs font-bold text-slate-800 block mt-0.5">
+                  {mappingTargetProgram
+                    ? `${mappingTargetProgram.code} — ${mappingTargetProgram.name}`
+                    : `SELURUH ${TRAINING_PROGRAMS.length} PROGRAM DIKLAT PUSPIMJEMENHAN BPSDM HAN KEMHAN RI`}
+                </span>
+                <span className="font-sans text-[10px] text-slate-600 block">
+                  BERBASIS HIERARKI DIKLAT · MATERI · SUB MATERI · SUB-SUB MATERI (KOMPETENSI, RIWAYAT PENUGASAN, SERTIFIKASI &amp; JENJANG JF WI)
+                </span>
+              </div>
+
+              {mappingTargetProgram && (() => {
+                const targetLead = leadershipRecsMap.get(mappingTargetProgram.id);
+                return (
+                  <table className="w-full border border-slate-300 text-[10.5px] font-sans">
+                    <tbody>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200 w-1/4">Jadwal &amp; Metode</td>
+                        <td className="p-1.5 border-r border-slate-200 w-1/4">{mappingTargetProgram.displayDate} ({mappingTargetProgram.method})</td>
+                        <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200 w-1/5">Durasi &amp; Total JP</td>
+                        <td className="p-1.5 tabular-nums">{mappingTargetProgram.durationLabel} · {getProgramTotalJp(mappingTargetProgram)} JP</td>
+                      </tr>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Lokasi &amp; Kuota</td>
+                        <td className="p-1.5 border-r border-slate-200">{mappingTargetProgram.location} ({mappingTargetProgram.capacityLabel || `${mappingTargetProgram.capacity} Peserta`})</td>
+                        <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Rumpun / Akomodasi</td>
+                        <td className="p-1.5">{mappingTargetProgram.category} · {mappingTargetProgram.boarding}</td>
+                      </tr>
+                      {targetLead && (
+                        <tr>
+                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Kakursus (WI Ahli Madya)</td>
+                          <td className="p-1.5 border-r border-slate-200">
+                            <span className="font-bold text-slate-900">{targetLead.kakursus.name}</span>{' '}
+                            <span className="text-[9.5px] text-slate-600">
+                              ({targetLead.kakursus.rankTitle}) [{targetLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
+                            </span>
+                          </td>
+                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Wakakursus (WI Ahli Muda)</td>
+                          <td className="p-1.5">
+                            <span className="font-bold text-slate-900">{targetLead.wakakursus.name}</span>{' '}
+                            <span className="text-[9.5px] text-slate-600">
+                              ({targetLead.wakakursus.rankTitle}) [{targetLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      {targetLead?.overrideNote && (
+                        <tr className="border-t border-slate-200">
+                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Catatan Pimpinan Kursus</td>
+                          <td className="p-1.5 text-slate-700" colSpan={3}>{targetLead.overrideNote}</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                );
+              })()}
+
+              {/* 4-Cell Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-300 font-sans text-xs bg-slate-50 divide-y sm:divide-y-0 sm:divide-x divide-slate-300">
+                <div className="p-2 text-center">
+                  <span className="text-[9.5px] text-slate-500 uppercase block">Total Butir Materi</span>
+                  <span className="font-bold text-slate-900 tabular-nums">{mappingSummary.totalRows.toLocaleString('id-ID')} Butir</span>
+                </div>
+                <div className="p-2 text-center">
+                  <span className="text-[9.5px] text-slate-500 uppercase block">Total Estimasi JP</span>
+                  <span className="font-bold text-slate-900 tabular-nums">{formatJpValue(mappingSummary.totalJp)} JP</span>
+                </div>
+                <div className="p-2 text-center">
+                  <span className="text-[9.5px] text-slate-500 uppercase block">Pemateri Unik</span>
+                  <span className="font-bold text-slate-900 tabular-nums">{mappingSummary.uniqueSpeakersCount} Pengampu</span>
+                </div>
+                <div className="p-2 text-center">
+                  <span className="text-[9.5px] text-slate-500 uppercase block">Otomatis / Edit Manual</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    {mappingSummary.autoCount} Otomatis · {mappingSummary.manualCount} Manual
+                  </span>
+                  {mappingSummary.rowsWithBackupCount > 0 && (
+                    <span className="text-[8.5px] text-slate-600 block tabular-nums mt-0.5">
+                      {mappingSummary.rowsWithBackupCount} butir ada cadangan ({mappingSummary.totalBackupSlotsCount} slot)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <table className="w-full border border-slate-300 text-[9.5px] font-sans border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-300 text-slate-900">
+                    <th className="p-1.5 border-r border-slate-300 text-center w-8">No</th>
+                    <th className="p-1.5 border-r border-slate-300 text-left w-20">Kode</th>
+                    <th className="p-1.5 border-r border-slate-300 text-left">Hierarki (Materi / Sub Materi / Sub-Sub Materi)</th>
+                    <th className="p-1.5 border-r border-slate-300 text-right w-12">JP</th>
+                    <th className="p-1.5 border-r border-slate-300 text-center w-16">Target</th>
+                    <th className="p-1.5 border-r border-slate-300 text-left w-52">Pemateri Efektif</th>
+                    <th className="p-1.5 text-center w-24">Status &amp; Skor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mappingRows.map((row, idx) => {
+                    const prevProgramId = idx > 0 ? mappingRows[idx - 1].programId : null;
+                    const showProgramHeader = mappingPrintScope === 'ALL' && row.programId !== prevProgramId;
+                    const rowLead = showProgramHeader ? leadershipRecsMap.get(row.programId) : undefined;
+                    return (
+                      <React.Fragment key={row.key}>
+                        {showProgramHeader && (
+                          <tr className="bg-slate-200/80 border-y border-slate-400">
+                            <td colSpan={7} className="p-1.5 text-[9.5px] text-slate-900">
+                              <div className="font-bold">
+                                {row.programCode} — {row.programName}
+                              </div>
+                              {rowLead && (
+                                <div className="text-[8.5px] text-slate-700 mt-0.5">
+                                  Kakursus: <strong>{rowLead.kakursus.name}</strong> [{rowLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
+                                  {' · '}
+                                  Wakakursus: <strong>{rowLead.wakakursus.name}</strong> [{rowLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                        <tr className="border-b border-slate-200 align-top">
+                          <td className="p-1.5 border-r border-slate-200 text-center tabular-nums text-slate-600">{idx + 1}</td>
+                          <td className="p-1.5 border-r border-slate-200 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                            {row.compositeCode}
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200">
+                            <div className="text-[8.5px] text-slate-500">
+                              [{row.groupType}] {row.materiTitle}
+                              {row.hasSubSubMateri ? ` › ${row.subMateriTitle}` : ''}
+                            </div>
+                            <div className="font-semibold text-slate-900 leading-snug">
+                              {row.hasSubSubMateri ? row.subSubTitle : row.subMateriTitle}
+                            </div>
+                            {row.overrideNote && (
+                              <div className="text-[8.5px] text-amber-900 mt-0.5">Catatan: {row.overrideNote}</div>
+                            )}
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200 text-right font-mono tabular-nums whitespace-nowrap">
+                            {formatJpValue(row.estimatedJp)}
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200 text-center whitespace-nowrap">
+                            Ahli {row.targetGrade}
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200">
+                            <div className="font-bold text-slate-900 leading-snug">{row.effective.name}</div>
+                            <div className="text-[8.5px] text-slate-600">
+                              {row.effective.isExternal
+                                ? row.effective.institution || 'Satker Eksternal'
+                                : `${row.effective.rankTitle} · WI Ahli ${row.effective.grade}`}
+                            </div>
+                            {row.backupSpeakers && row.backupSpeakers.length > 0 && (
+                              <div className="mt-1 pt-1 border-t border-slate-200/80 space-y-0.5">
+                                {row.backupSpeakers.map((b, bIdx) => (
+                                  <div key={`${row.key}-pb-${b.candidate.lecturerId}-${bIdx}`} className="text-[8.5px] text-slate-700 leading-snug">
+                                    <span className="font-semibold text-slate-800">{b.role}:</span>{' '}
+                                    <span>{b.candidate.name}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-1.5 text-center tabular-nums whitespace-nowrap">
+                            <div className={`font-bold ${row.isManualOverride ? 'text-amber-900' : 'text-slate-800'}`}>
+                              {row.isManualOverride ? 'Manual' : 'Otomatis'}
+                            </div>
+                            <div className="text-[8.5px] text-slate-600">
+                              {row.effective.matchPercent}% · {row.effective.gradeSuitability}
+                            </div>
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Pengesahan Plt. Kapuspimjemenhan */}
+              <div className="mt-8 pt-4 flex justify-end text-xs font-sans">
+                <div className="text-center w-72">
+                  <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                  <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
+                  <div className="h-16"></div>
+                  <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
+                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
           {/* DOKUMEN 1: REKAPITULASI DISTRIBUSI BEBAN MENGAJAR 60 WIDYAISWARA (BERIMBANG) */}
           {/* ========================================================================= */}
           {currentDocType === 'workload-report' && effectiveWorkloadData && (
             <div className="space-y-4">
               <div className="text-center mb-6">
                 <h2 className="font-bold text-base uppercase underline tracking-wide">
-                  REKAPITULASI DISTRIBUSI BEBAN MENGAJAR BERIMBANG 60 WIDYAISWARA TA 2027
+                  REKAPITULASI DISTRIBUSI BEBAN MENGAJAR BERIMBANG {effectiveWorkloadData.totalLecturers} WIDYAISWARA TA 2027
                 </h2>
                 <span className="font-sans text-xs font-bold text-slate-700">
                   NOMOR: B / REKAP-WI / PUSPIMJEMEN / {new Date().getFullYear()} • STATUS: TERVERIFIKASI BEBAS BENTURAN JADWAL
@@ -264,20 +619,20 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <span className="font-bold text-sm text-slate-900">{effectiveWorkloadData.totalLecturers} Orang ({effectiveWorkloadData.totalTniLecturers} TNI / {effectiveWorkloadData.totalSipilLecturers} PNS)</span>
                 </div>
                 <div className="text-center border-r border-slate-300">
-                  <span className="text-[10px] text-slate-500 uppercase block">Total Penugasan Sesi</span>
-                  <span className="font-bold text-sm text-slate-900">{effectiveWorkloadData.totalAssignments} Sesi Mengajar</span>
+                  <span className="text-[10px] text-slate-500 uppercase block">Total Sesi &amp; Jam JP</span>
+                  <span className="font-bold text-sm text-slate-900 tabular-nums">{effectiveWorkloadData.totalAssignments} Sesi ({effectiveWorkloadData.totalAssignedJp} JP)</span>
                 </div>
                 <div className="text-center border-r border-slate-300">
-                  <span className="text-[10px] text-slate-500 uppercase block">Rata-Rata Beban</span>
-                  <span className="font-bold text-sm text-slate-900">{effectiveWorkloadData.averageLoad} Diklat / WI</span>
+                  <span className="text-[10px] text-slate-500 uppercase block">Rata-Rata Beban / WI</span>
+                  <span className="font-bold text-sm text-slate-900 tabular-nums">{effectiveWorkloadData.averageLoad} Diklat ({effectiveWorkloadData.averageJpPerLecturer} JP)</span>
                 </div>
                 <div className="text-center border-r border-slate-300">
                   <span className="text-[10px] text-slate-500 uppercase block">Indeks Keseimbangan</span>
-                  <span className="font-bold text-sm text-emerald-800">{effectiveWorkloadData.balanceIndexPercent}% Berimbang</span>
+                  <span className="font-bold text-sm text-emerald-800 tabular-nums">{effectiveWorkloadData.balanceIndexPercent}% Berimbang</span>
                 </div>
                 <div className="text-center col-span-2 sm:col-span-1">
                   <span className="text-[10px] text-amber-700 uppercase block font-bold">Keselarasan Pilihan WI</span>
-                  <span className="font-bold text-sm text-amber-900">{effectiveWorkloadData.preferenceAlignmentIndexPercent}% Selaras</span>
+                  <span className="font-bold text-sm text-amber-900 tabular-nums">{effectiveWorkloadData.preferenceAlignmentIndexPercent}% Selaras</span>
                 </div>
               </div>
 
@@ -313,12 +668,52 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               </div>
 
               <p className="text-xs text-justify">
-                Berdasarkan Keputusan Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan mengenai penetapan kalender pendidikan dan pelatihan TA 2027, berikut adalah distribusi beban mengajar 60 Widyaiswara Puspimjemenhan (40 Ahli Madya, 11 Ahli Muda, 9 Ahli Pertama) yang telah diselaraskan secara berimbang (rata-rata 2 s.d. 3 program diklat) dengan menerapkan <strong>Azas Keberimbangan antara Militer (TNI) dan Sipil (PNS Kemhan)</strong> pada setiap program diklat, serta terverifikasi bebas tumpang tindih materi dan bebas benturan jadwal (zero conflict):
+                Berdasarkan Keputusan Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan mengenai penetapan kalender pendidikan dan pelatihan TA 2027, berikut adalah distribusi beban mengajar {effectiveWorkloadData.totalLecturers} Widyaiswara Puspimjemenhan ({LECTURERS_DATA.filter(l => l.grade === 'Madya').length} Ahli Madya, {LECTURERS_DATA.filter(l => l.grade === 'Muda').length} Ahli Muda, {LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} Ahli Pertama) yang telah diselaraskan secara berimbang dengan menerapkan <strong>Azas Keberimbangan antara Militer (TNI) dan Sipil (PNS Kemhan)</strong> serta pembagian materi sesuai <strong>Ranah Substansi, Fokus Peran, dan Luaran Khas Jenjang JF WI ({effectiveWorkloadData.jfAlignmentRatePercent}% selaras jenjang)</strong>:
               </p>
+
+              {/* Ringkasan Pembagian Materi per Jenjang JF WI */}
+              <div className="border border-slate-300 rounded-lg overflow-hidden my-2">
+                <div className="bg-slate-100 px-3 py-1.5 font-bold font-sans text-[10px] uppercase border-b border-slate-300 flex items-center justify-between">
+                  <span>Rekapitulasi Pembagian Materi per Jenjang JF Widyaiswara (Permen PANRB No. 42/2021)</span>
+                  <span className="text-emerald-800">
+                    Keselarasan: {effectiveWorkloadData.jfAlignmentRatePercent}%
+                    {effectiveWorkloadData.pasal10CompliantRatePercent !== undefined
+                      ? ` · Kepatuhan Ps. 10 (±1): ${effectiveWorkloadData.pasal10CompliantRatePercent}%`
+                      : ''}
+                  </span>
+                </div>
+                <table className="w-full text-[9.5px]">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-300 font-sans">
+                      <th className="p-1.5 border-r border-slate-300 text-left w-36">Jenjang JF WI</th>
+                      <th className="p-1.5 border-r border-slate-300 text-center w-24">Jumlah WI &amp; Sesi</th>
+                      <th className="p-1.5 border-r border-slate-300 text-left">Ranah Substansi &amp; Kompleksitas</th>
+                      <th className="p-1.5 border-r border-slate-300 text-left">Fokus Peran Pembelajaran</th>
+                      <th className="p-1.5 text-left">Luaran / Output Khas Jenjang</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {effectiveWorkloadData.jfGradeStats.map((gStat) => (
+                      <tr key={gStat.gradeKey} className="border-b border-slate-200 align-top">
+                        <td className="p-1.5 border-r border-slate-200 font-bold text-slate-900">
+                          {gStat.fullTitle}
+                          <div className="text-[8.5px] font-sans text-emerald-800 mt-0.5">{gStat.alignmentRatePercent}% Tepat Jenjang</div>
+                        </td>
+                        <td className="p-1.5 border-r border-slate-200 text-center font-mono">
+                          <strong>{gStat.lecturerCount} WI</strong><br />{gStat.assignmentCount} Sesi
+                        </td>
+                        <td className="p-1.5 border-r border-slate-200 text-slate-700">{gStat.ranahSubstansi}</td>
+                        <td className="p-1.5 border-r border-slate-200 text-slate-700">{gStat.fokusPeran}</td>
+                        <td className="p-1.5 text-slate-800 font-medium">{gStat.luaranOutput}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               <div className="mt-2">
                 <h4 className="font-bold text-xs uppercase text-slate-900 mb-1">
-                  A. Distribusi Penugasan Individu 60 Widyaiswara (Militer TNI &amp; Sipil PNS)
+                  A. Distribusi Penugasan Individu {effectiveWorkloadData.totalLecturers} Widyaiswara (Militer TNI &amp; Sipil PNS)
                 </h4>
               </div>
 
@@ -330,8 +725,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <th className="p-1.5 border-r border-slate-300 text-center w-24">Jenjang & Korps</th>
                     <th className="p-1.5 border-r border-slate-300 text-left">Mata Pelatihan & Diklat Ditugaskan</th>
                     <th className="p-1.5 border-r border-slate-300 text-center w-24">Pilihan WI</th>
-                    <th className="p-1.5 border-r border-slate-300 text-center w-14">Beban</th>
-                    <th className="p-1.5 text-center w-20">Status Beban</th>
+                    <th className="p-1.5 border-r border-slate-300 text-center w-20">Beban &amp; JP</th>
+                    <th className="p-1.5 text-center w-24">Status Beban &amp; JP</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -354,7 +749,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                         <ul className="list-disc list-inside space-y-0.5 text-[9px]">
                           {stat.assignments.map((a, aidx) => (
                             <li key={aidx} className="truncate max-w-sm">
-                              <strong>{a.subject}</strong> ({a.programName.slice(0, 22)}...)
+                              <strong>{a.subject}</strong> [{getAssignmentEffectiveJp(a)} JP] ({a.programName.slice(0, 22)}...)
                             </li>
                           ))}
                         </ul>
@@ -367,18 +762,23 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                           P1: {stat.priority1Count}x • P2: {stat.priority2Count}x
                         </span>
                       </td>
-                      <td className="p-1.5 border-r border-slate-200 text-center font-mono font-bold">
-                        {stat.assignmentCount} Diklat
+                      <td className="p-1.5 border-r border-slate-200 text-center font-mono font-bold tabular-nums">
+                        <div>{stat.assignmentCount} Diklat</div>
+                        <div className="text-[9px] text-amber-800">{stat.totalJp} JP</div>
+                        <div className="text-[8px] font-sans font-normal text-slate-500">Target {stat.targetJpMin}–{stat.targetJpMax}</div>
                       </td>
-                      <td className="p-1.5 text-center font-sans font-bold text-[9px]">
-                        <span className={
+                      <td className="p-1.5 text-center font-sans font-bold text-[9px] space-y-0.5">
+                        <span className={`block ${
                           stat.status === 'BALANCED' 
                             ? 'text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded' 
                             : stat.status === 'UNDERLOAD'
                             ? 'text-amber-700 bg-amber-50 px-1 py-0.5 rounded'
                             : 'text-red-700 bg-red-50 px-1 py-0.5 rounded'
-                        }>
+                        }`}>
                           {stat.statusLabel}
+                        </span>
+                        <span className="block text-[8px] font-semibold text-slate-600">
+                          {stat.jpBalanceLabel}
                         </span>
                       </td>
                     </tr>
@@ -456,27 +856,19 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 <div className="font-bold text-slate-900">Catatan Verifikasi Penjadwalan & Pengendalian Tumpang Tindih:</div>
                 <div className="text-slate-700">
                   {effectiveWorkloadData.conflictCount === 0 
-                    ? '✓ SELURUH PENUGASAN 60 WIDYAISWARA DINYATAKAN VALID: Tidak ditemukan adanya benturan waktu (zero clash schedule), seluruh 43 program diklat memenuhi azas keberimbangan pengampu TNI & Sipil, dan tidak ada tumpang tindih materi.'
+                    ? `✓ SELURUH PENUGASAN ${effectiveWorkloadData.totalLecturers} WIDYAISWARA DINYATAKAN VALID: Tidak ditemukan adanya benturan waktu (zero clash schedule), seluruh 43 program diklat memenuhi azas keberimbangan pengampu TNI & Sipil, dan tidak ada tumpang tindih materi.`
                     : `⚠️ PERHATIAN: Ditemukan ${effectiveWorkloadData.conflictCount} jadwal beririsan yang memerlukan penataan manual.`}
                 </div>
               </div>
 
-              {/* Official Signatures with Plt. Kapuspimjemenhan */}
-              <div className="mt-8 pt-4 flex justify-between text-xs font-sans">
-                <div className="text-center w-60">
-                  <p>Mengetahui,</p>
-                  <p className="font-semibold">Kabid Diklat Puspimjemenhan</p>
-                  <div className="h-16"></div>
-                  <p className="font-bold underline">Kolonel Caj (K) Dr. Sri Iswati, M.Si.</p>
-                  <p className="text-[10px] text-slate-500">NRP 523891</p>
-                </div>
-
+              {/* Official Signature with Plt. Kapuspimjemenhan */}
+              <div className="mt-8 pt-4 flex justify-end text-xs font-sans">
                 <div className="text-center w-72">
                   <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                   <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
                   <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
-                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
+                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
                 </div>
               </div>
             </div>
@@ -513,8 +905,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 </div>
                 <div className="text-center border-r border-slate-300">
                   <span className="text-[10px] text-slate-500 uppercase block">Komposisi Metode</span>
-                  <span className="font-bold text-xs text-slate-900">
-                    25 Klasikal • 12 Blended • 6 Daring
+                  <span className="font-bold text-xs text-slate-900 tabular-nums">
+                    {methodCounts.klasikal} Klasikal • {methodCounts.blended} Blended • {methodCounts.daring} Daring
                   </span>
                 </div>
                 <div className="text-center">
@@ -524,7 +916,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               </div>
 
               <p className="text-xs text-justify">
-                Berikut adalah rekapitulasi lengkap 43 Program Pendidikan dan Pelatihan Pusat Kepemimpinan dan Manajemen Pertahanan Badiklat Kemhan RI Tahun Anggaran 2027 beserta metode, durasi, jadwal pelaksanaan, alokasi kapasitas peserta, dan fasilitas asrama:
+                Berikut adalah rekapitulasi lengkap {TRAINING_PROGRAMS.length} Program Pendidikan dan Pelatihan Pusat Kepemimpinan dan Manajemen Pertahanan BPSDM Han Kemhan RI Tahun Anggaran 2027 (mengacu Lampiran Surat Karopeg Setjen Kemhan tanggal 26 November 2026) beserta metode, durasi, jadwal pelaksanaan, alokasi kapasitas peserta, dan fasilitas asrama:
               </p>
 
               <table className="w-full border border-slate-300 text-[10px]">
@@ -538,12 +930,14 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <th className="p-1.5 border-r border-slate-300 text-center w-28">Jadwal TA 2027</th>
                     <th className="p-1.5 border-r border-slate-300 text-center w-12">Kuota</th>
                     <th className="p-1.5 border-r border-slate-300 text-center w-28">Komposisi Pengampu</th>
-                    <th className="p-1.5 text-center w-24">Akomodasi & Kampus</th>
+                    <th className="p-1.5 border-r border-slate-300 text-left w-40">Kakursus (Madya) &amp; Wakakursus (Muda)</th>
+                    <th className="p-1.5 text-center w-24">Akomodasi &amp; Kampus</th>
                   </tr>
                 </thead>
                 <tbody>
                   {TRAINING_PROGRAMS.map((prog, idx) => {
                     const balance = effectiveWorkloadData.programBalances?.find(b => b.programId === prog.id);
+                    const lead = leadershipRecsMap.get(prog.id);
                     const tniC = balance?.tniCount ?? 2;
                     const sipilC = balance?.sipilCount ?? 1;
 
@@ -560,21 +954,38 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                         <td className="p-1.5 border-r border-slate-200 text-center font-medium">
                           {prog.category}
                         </td>
-                        <td className="p-1.5 border-r border-slate-200 text-center">
+                        <td className="p-1.5 border-r border-slate-200 text-center tabular-nums">
                           <span className="font-semibold block">{prog.method}</span>
-                          <span className="text-[8px] text-slate-500">({prog.durationLabel})</span>
+                          <span className="text-[8px] text-slate-500 block">({prog.durationLabel})</span>
+                          <span className="text-[8px] font-bold text-amber-800">{getProgramTotalJp(prog)} JP</span>
                         </td>
-                        <td className="p-1.5 border-r border-slate-200 text-center text-[9px] font-mono">
-                          {prog.displayDate.split('|')[0]}
+                        <td className="p-1.5 border-r border-slate-200 text-center text-[8.5px] font-mono leading-tight">
+                          {prog.waves && prog.waves.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {prog.waves.map((w, wi) => (
+                                <div key={wi}>{w.name}: {w.displayDate}</div>
+                              ))}
+                            </div>
+                          ) : (
+                            prog.displayDate
+                          )}
                         </td>
-                        <td className="p-1.5 border-r border-slate-200 text-center font-bold">
-                          {prog.capacity}
+                        <td className="p-1.5 border-r border-slate-200 text-center font-bold tabular-nums text-[9px] leading-tight">
+                          {prog.capacityLabel || prog.capacity}
                         </td>
                         <td className="p-1.5 border-r border-slate-200 text-center">
                           <span className="font-bold text-emerald-800 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-300 text-[9px] block">
                             {tniC} TNI • {sipilC} PNS
                           </span>
                           <span className="text-[8px] text-slate-500 font-sans">Sinergi Berimbang</span>
+                        </td>
+                        <td className="p-1.5 border-r border-slate-200 text-[8.5px] leading-snug">
+                          {lead && (
+                            <>
+                              <div><strong>Ka:</strong> {lead.kakursus.name} <span className="text-slate-500">(Madya){lead.isKakursusManual ? ' [Manual]' : ''}</span></div>
+                              <div><strong>Waka:</strong> {lead.wakakursus.name} <span className="text-slate-500">(Muda){lead.isWakakursusManual ? ' [Manual]' : ''}</span></div>
+                            </>
+                          )}
                         </td>
                         <td className="p-1.5 text-center text-[9px]">
                           <span className="block font-medium">{prog.boarding.replace('Tidak Diasramakan', 'Non Asrama')}</span>
@@ -586,22 +997,14 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 </tbody>
               </table>
 
-              {/* Official Signatures with Plt. Kapuspimjemenhan */}
-              <div className="mt-8 pt-4 flex justify-between text-xs font-sans">
-                <div className="text-center w-60">
-                  <p>Mengetahui,</p>
-                  <p className="font-semibold">Kabid Diklat Puspimjemenhan</p>
-                  <div className="h-16"></div>
-                  <p className="font-bold underline">Kolonel Caj (K) Dr. Sri Iswati, M.Si.</p>
-                  <p className="text-[10px] text-slate-500">NRP 523891</p>
-                </div>
-
+              {/* Official Signature with Plt. Kapuspimjemenhan */}
+              <div className="mt-8 pt-4 flex justify-end text-xs font-sans">
                 <div className="text-center w-72">
                   <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                   <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
                   <div className="h-16"></div>
                   <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
-                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
+                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
                 </div>
               </div>
             </div>
@@ -614,7 +1017,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
             <div className="space-y-5 text-xs">
               <div className="text-center mb-6">
                 <h2 className="font-bold text-base uppercase underline tracking-wide">
-                  LAPORAN REKAPITULASI EKSEKUTIF PENYELENGGARAAN DIKLAT DAN PEMETAAN BEBAN MENGAJAR 60 WIDYAISWARA
+                  LAPORAN REKAPITULASI EKSEKUTIF PENYELENGGARAAN DIKLAT DAN PEMETAAN BEBAN MENGAJAR {effectiveWorkloadData.totalLecturers} WIDYAISWARA
                 </h2>
                 <span className="font-sans text-xs font-bold text-slate-800 block mt-1">
                   TAHUN ANGGARAN 2027 • PUSPIMJEMENHAN BADIKLAT KEMHAN RI
@@ -634,7 +1037,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     1. <strong>Dasar:</strong> Peraturan Menteri Pertahanan Republik Indonesia mengenai Organisasi dan Tata Kerja Badan Pendidikan dan Pelatihan Kemhan, serta Program Kerja dan Anggaran Pusat Kepemimpinan dan Manajemen Pertahanan (Puspimjemenhan) Badiklat Kemhan TA 2027.
                   </p>
                   <p>
-                    2. <strong>Tujuan:</strong> Menyajikan evaluasi komprehensif atas portofolio 43 Program Diklat dan penetapan penugasan mengajar bagi 60 Widyaiswara ({effectiveWorkloadData.totalTniLecturers} Militer TNI dan {effectiveWorkloadData.totalSipilLecturers} ASN PNS) secara berimbang, transparan, objektif, bebas benturan jadwal, dan selaras dengan kompetensi keahlian widyaiswara.
+                    2. <strong>Tujuan:</strong> Menyajikan evaluasi komprehensif atas portofolio 43 Program Diklat dan penetapan penugasan mengajar bagi {effectiveWorkloadData.totalLecturers} Widyaiswara ({effectiveWorkloadData.totalTniLecturers} Militer TNI dan {effectiveWorkloadData.totalSipilLecturers} ASN PNS) secara berimbang, transparan, objektif, bebas benturan jadwal, dan selaras dengan kompetensi keahlian widyaiswara.
                   </p>
                 </div>
               </div>
@@ -647,11 +1050,13 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg font-sans mb-3">
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Total Program & Kuota</span>
-                    <span className="font-bold text-slate-900">43 Program • 1.345 Peserta</span>
+                    <span className="font-bold text-slate-900">
+                      {TRAINING_PROGRAMS.length} Program • {TRAINING_PROGRAMS.reduce((acc, p) => acc + (p.capacity || 0), 0).toLocaleString('id-ID')} Peserta
+                    </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Metode Pembelajaran</span>
-                    <span className="font-bold text-slate-900">25 Klasikal, 12 Blended, 6 Daring</span>
+                    <span className="font-bold text-slate-900 tabular-nums">{methodCounts.klasikal} Klasikal, {methodCounts.blended} Blended, {methodCounts.daring} Daring</span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Pusat Kampus</span>
@@ -705,14 +1110,14 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               {/* BAB III */}
               <div>
                 <h4 className="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1 mb-2">
-                  BAB III: ANALISIS DISTRIBUSI BEBAN MENGAJAR 60 WIDYAISWARA
+                  BAB III: ANALISIS DISTRIBUSI BEBAN MENGAJAR {effectiveWorkloadData.totalLecturers} WIDYAISWARA
                 </h4>
                 <div className="space-y-1.5 text-justify pl-2">
                   <p>
-                    1. <strong>Keseimbangan Beban:</strong> Seluruh 60 Widyaiswara telah terdistribusi beban mengajarnya dengan indeks keseimbangan <strong>{effectiveWorkloadData.balanceIndexPercent}%</strong> (rata-rata <strong>{effectiveWorkloadData.averageLoad}</strong> diklat per WI, rentang 2 s.d. 3 diklat).
+                    1. <strong>Keseimbangan Beban:</strong> Seluruh {effectiveWorkloadData.totalLecturers} Widyaiswara telah terdistribusi beban mengajarnya dengan indeks keseimbangan <strong>{effectiveWorkloadData.balanceIndexPercent}%</strong> (rata-rata <strong>{effectiveWorkloadData.averageLoad}</strong> diklat per WI, rentang 2 s.d. 3 diklat).
                   </p>
                   <p>
-                    2. <strong>Struktur Kepangkatan:</strong> Terdiri dari 40 orang Widyaiswara Ahli Madya (Kolonel/Pembina Utama), 11 orang Ahli Muda (Letkol/Penata Tk. I), dan 9 orang Ahli Pertama (Capeg III/b).
+                    2. <strong>Struktur Kepangkatan:</strong> Terdiri dari {LECTURERS_DATA.filter(l => l.grade === 'Madya').length} orang Widyaiswara Ahli Madya (Kolonel/Pembina Utama), {LECTURERS_DATA.filter(l => l.grade === 'Muda').length} orang Ahli Muda (Letkol/Penata Tk. I), dan {LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} orang Ahli Pertama (Penata Muda Tk. I III/b).
                   </p>
                   <p>
                     3. <strong>Pencegahan Tumpang Tindih & Konflik Jadwal:</strong> Terverifikasi <strong>0 (nol) benturan jadwal</strong> (zero clash schedule) dan tidak ada duplikasi penugasan dalam satu materi pelatihan pada program yang sama.
@@ -720,6 +1125,55 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p>
                     4. <strong>Penerapan Azas Keberimbangan TNI dan Sipil:</strong> Sebanyak <strong>{effectiveWorkloadData.tniSipilBalancedProgramsCount} dari {effectiveWorkloadData.totalProgramsCount} program diklat (100%)</strong> melibatkan kombinasi pengampu kolaboratif antara unsur Militer TNI ({effectiveWorkloadData.totalTniLecturers} WI, total {effectiveWorkloadData.totalTniAssignments} sesi) dan Sipil PNS Kemhan ({effectiveWorkloadData.totalSipilLecturers} WI, total {effectiveWorkloadData.totalSipilAssignments} sesi) secara berimbang, mewujudkan sinergi pertahanan semesta yang utuh dan terpadu.
                   </p>
+                  <p>
+                    5. <strong>Pembagian Materi &amp; Kepatuhan Permen PANRB No. 42 Tahun 2021:</strong> Distribusi materi pengajaran untuk Ahli Pertama, Ahli Muda, dan Ahli Madya mencapai tingkat keselarasan <strong>{effectiveWorkloadData.jfAlignmentRatePercent}%</strong>
+                    {effectiveWorkloadData.pasal10CompliantRatePercent !== undefined
+                      ? <> dengan tingkat kepatuhan batas lintas jenjang Pasal 10 (±1 tingkat) sebesar <strong>{effectiveWorkloadData.pasal10CompliantRatePercent}%</strong></>
+                      : null}, sesuai Pasal 8 (Uraian Tugas) dan acuan Target AK Pasal 24 (12,5 / 25 / 37,5 / 50 AK/thn).
+                  </p>
+                </div>
+
+                {/* Tabel Ketentuan Jenjang JF Widyaiswara */}
+                <div className="mt-3">
+                  <div className="font-bold text-xs text-slate-900 mb-1">
+                    Tabel Standar Ketentuan &amp; Pembagian Materi Jenjang JF WI (Permen PANRB No. 42 Tahun 2021 — Pasal 8 &amp; Pasal 24):
+                  </div>
+                  <table className="w-full border border-slate-300 text-[9.5px]">
+                    <thead>
+                      <tr className="bg-slate-100 font-sans border-b border-slate-300">
+                        <th className="p-1.5 border-r border-slate-300 text-left w-36">Jenjang JF WI &amp; Sesi</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left">Ranah Substansi &amp; Kompleksitas Materi</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left">Fokus Peran dalam Pembelajaran &amp; Diklat</th>
+                        <th className="p-1.5 text-left">Luaran / Output Khas Jenjang</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(['Pertama', 'Muda', 'Madya', 'Utama'] as const).map((gKey) => {
+                        const std = JF_WI_GRADE_STANDARDS[gKey];
+                        const gStat = effectiveWorkloadData.jfGradeStats.find(s => s.gradeKey === gKey);
+                        return (
+                          <tr key={gKey} className="border-b border-slate-200 align-top">
+                            <td className="p-1.5 border-r border-slate-200 font-bold text-slate-900">
+                              {std.fullTitle}
+                              {std.targetAkTahunan !== undefined && (
+                                <div className="text-[8.5px] font-sans font-normal text-slate-600">
+                                  Target AK Ps. 24: {std.targetAkTahunan.toLocaleString('id-ID')} AK/thn
+                                </div>
+                              )}
+                              {gStat && (
+                                <div className="text-[8.5px] font-sans text-emerald-800 mt-0.5">
+                                  {gStat.lecturerCount} WI • {gStat.assignmentCount} Sesi ({gStat.alignmentRatePercent}% Selaras)
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-1.5 border-r border-slate-200 text-slate-700">{std.ranahSubstansi}</td>
+                            <td className="p-1.5 border-r border-slate-200 text-slate-700">{std.fokusPeran}</td>
+                            <td className="p-1.5 text-slate-800 font-medium">{std.luaranOutput}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
@@ -733,23 +1187,14 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 </p>
               </div>
 
-              {/* Dual Signatures */}
-              <div className="mt-8 pt-4 flex justify-between text-xs font-sans">
-                <div className="text-center w-64">
-                  <p>Yang Melaporkan,</p>
-                  <p className="font-semibold">Kabid Diklat Puspimjemenhan</p>
-                  <div className="h-16"></div>
-                  <p className="font-bold underline">Kolonel Caj (K) Dr. Sri Iswati, M.Si.</p>
-                  <p className="text-[10px] text-slate-500">NRP 523891</p>
-                </div>
-
+              {/* Official Signature with Plt. Kapuspimjemenhan */}
+              <div className="mt-8 pt-4 flex justify-end text-xs font-sans">
                 <div className="text-center w-72">
                   <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-                  <p className="font-bold">Mengetahui &amp; Menyetujui,</p>
                   <p className="font-bold text-[11px]">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
-                  <div className="h-14"></div>
+                  <div className="h-16"></div>
                   <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
-                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
+                  <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
                 </div>
               </div>
             </div>
@@ -776,8 +1221,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <td className="p-2 font-bold text-slate-900">{program.name}</td>
                   </tr>
                   <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50">Kategori & Metode</td>
-                    <td className="p-2">{program.category} / {program.method} ({program.durationLabel})</td>
+                    <td className="p-2 font-bold bg-slate-50">Kategori, Metode &amp; Beban JP</td>
+                    <td className="p-2">{program.category} / {program.method} ({program.durationLabel} · Total {getProgramTotalJp(program)} JP)</td>
                   </tr>
                   <tr className="border-b border-slate-200">
                     <td className="p-2 font-bold bg-slate-50">Waktu & Tempat</td>
@@ -785,7 +1230,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   </tr>
                   <tr className="border-b border-slate-200">
                     <td className="p-2 font-bold bg-slate-50">Alokasi & Akomodasi</td>
-                    <td className="p-2">{program.capacity} Orang ({program.boarding})</td>
+                    <td className="p-2">{program.capacityLabel || `${program.capacity} Orang`} ({program.boarding})</td>
                   </tr>
                   <tr className="border-b border-slate-200">
                     <td className="p-2 font-bold bg-slate-50">Target Peserta</td>
@@ -797,6 +1242,15 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                       {program.targetParticipants.maxAge && <div>• Usia: Maksimal {program.targetParticipants.maxAge} Tahun</div>}
                     </td>
                   </tr>
+                  {leadershipRecsMap.get(program.id) && (
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50">Rekomendasi Pimpinan Kursus</td>
+                      <td className="p-2 space-y-0.5">
+                        <div><strong>Kakursus (WI Ahli Madya):</strong> {leadershipRecsMap.get(program.id)!.kakursus.name} ({leadershipRecsMap.get(program.id)!.kakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isKakursusManual ? ' [Manual]' : ''}</div>
+                        <div><strong>Wakakursus (WI Ahli Muda):</strong> {leadershipRecsMap.get(program.id)!.wakakursus.name} ({leadershipRecsMap.get(program.id)!.wakakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isWakakursusManual ? ' [Manual]' : ''}</div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
 
@@ -820,31 +1274,44 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
               </div>
 
               <div className="mt-4">
-                <h4 className="font-bold text-xs uppercase mb-1">C. Struktur Materi Pelatihan</h4>
-                {program.curriculum.basic.length > 0 && (
-                  <div className="text-xs mb-2">
-                    <strong className="block text-slate-800">1. Bidang Studi Dasar:</strong>
-                    <ul className="list-decimal list-inside ml-2">
-                      {program.curriculum.basic.map((m, idx) => <li key={idx}>{m}</li>)}
-                    </ul>
-                  </div>
-                )}
-
-                <div className="text-xs mb-2">
-                  <strong className="block text-slate-800">2. Bidang Studi Inti:</strong>
-                  <ul className="list-decimal list-inside ml-2 font-medium">
-                    {program.curriculum.core.map((m, idx) => <li key={idx}>{m}</li>)}
-                  </ul>
-                </div>
-
-                {program.curriculum.supporting.length > 0 && (
-                  <div className="text-xs">
-                    <strong className="block text-slate-800">3. Bidang Studi Pendukung / Lain-lain:</strong>
-                    <ul className="list-decimal list-inside ml-2">
-                      {program.curriculum.supporting.map((m, idx) => <li key={idx}>{m}</li>)}
-                    </ul>
-                  </div>
-                )}
+                {(() => {
+                  const tree = getProgramCurriculumTree(program);
+                  const hasSubSub = tree.some(g => g.subMateris.some(sm => sm.subSubMateris.length > 0));
+                  return (
+                    <>
+                    <h4 className="font-bold text-xs uppercase mb-1.5">
+                      C. Struktur Kurikulum ({hasSubSub ? 'Materi → Sub Materi → Sub-Sub Materi' : 'Materi → Sub Materi'})
+                    </h4>
+                    <div className="space-y-2.5 text-xs">
+                      {tree.map((mNode, mIdx) => (
+                        <div key={mNode.id || mIdx} className="border border-slate-300 rounded p-2">
+                          <div className="font-bold text-slate-900 border-b border-slate-200 pb-1 mb-1 flex items-center justify-between gap-2">
+                            <span>{mIdx + 1}. [{mNode.groupType}] {mNode.materiTitle}</span>
+                            <span className="font-mono text-[10px] text-amber-900 shrink-0 tabular-nums">{mNode.totalJp} JP</span>
+                          </div>
+                          <ul className="space-y-1 ml-2">
+                            {mNode.subMateris.map((smNode, smIdx) => (
+                              <li key={smNode.id || smIdx}>
+                                <div className="font-semibold text-slate-800 flex items-baseline justify-between gap-2">
+                                  <span>{String.fromCharCode(97 + (smIdx % 26))}. {smNode.title}</span>
+                                  <span className="font-mono text-[10px] text-slate-600 shrink-0 tabular-nums">{smNode.jp} JP</span>
+                                </div>
+                                {smNode.subSubMateris.length > 0 && (
+                                  <ul className="list-disc list-inside ml-4 text-[10.5px] text-slate-600 mt-0.5">
+                                    {smNode.subSubMateris.map((ssm, ssmIdx) => (
+                                      <li key={ssmIdx}>{ssm}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Tanda Tangan Plt. Kapuspimjemenhan */}
@@ -906,7 +1373,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                         <td className="p-2 font-mono font-bold">{r.program.code}</td>
                         <td className="p-2 font-bold">{r.program.name}</td>
                         <td className="p-2">{r.program.method}</td>
-                        <td className="p-2">{r.program.displayDate.split('|')[0]}</td>
+                        <td className="p-2">{r.program.displayDate}</td>
                         <td className="p-2 text-center font-bold text-emerald-700">{r.score}%</td>
                       </tr>
                     ))}
@@ -922,7 +1389,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   <p className="font-bold underline">( .................................................. )</p>
                 </div>
                 <div className="text-center w-56">
-                  <p>Jakarta, 5 November 2026</p>
+                  <p>Jakarta, 26 November 2026</p>
                   <p className="font-bold mt-1">Petugas Verifikator Puspimjemenhan</p>
                   <div className="h-16"></div>
                   <p className="font-bold underline">( Tim Validasi Badiklat )</p>
@@ -1019,14 +1486,14 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                   TAHUN ANGGARAN 2027 • PUSPIMJEMENHAN BADIKLAT KEMHAN RI
                 </span>
                 <span className="font-sans text-[10px] text-slate-500 block">
-                  Berdasarkan Katalog Diklat TA 2027 (43 Program) • Instrumen Penataan Beban Berimbang 60 WI
+                  Berdasarkan Katalog Diklat TA 2027 (43 Program) • Instrumen Penataan Beban Berimbang {LECTURERS_DATA.length} WI
                 </span>
               </div>
 
               <div className="p-3 border border-slate-300 bg-slate-50 rounded-lg text-xs leading-relaxed space-y-1">
                 <div className="font-bold text-slate-900">Petunjuk Pengisian:</div>
                 <div className="text-slate-700 text-[11px]">
-                  1. Formulir ini wajib diisi oleh seluruh 60 Widyaiswara Puspimjemenhan Badiklat Kemhan RI (39 TNI & 21 PNS).<br/>
+                  1. Formulir ini wajib diisi oleh seluruh {LECTURERS_DATA.length} Widyaiswara Puspimjemenhan Badiklat Kemhan RI ({LECTURERS_DATA.filter(l => l.category === 'Militer').length} TNI &amp; {LECTURERS_DATA.filter(l => l.category === 'Sipil (PNS)').length} PNS).<br/>
                   2. Pilihan materi mengacu pada kurikulum resmi dalam <strong>Katalog Diklat TA 2027</strong>.<br/>
                   3. Distribusi mengajar ditargetkan berimbang secara merata (2 s.d. 3 diklat per Widyaiswara) tanpa tumpang tindih materi.<br/>
                   4. Formulir yang telah diisi diserahkan kembali kepada Bidang Diklat untuk verifikasi penjadwalan bebas konflik.
@@ -1141,8 +1608,10 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
           {/* DOKUMEN 8: LEMBAR PENETAPAN BEBAN MENGAJAR INDIVIDU WIDYAISWARA */}
           {/* ========================================================================= */}
           {currentDocType === 'wi-individual-form' && specificLecturer && (() => {
-            const pref = getStoredLecturerPreferences()[specificLecturer.id] || DEFAULT_LECTURER_PREFERENCES[specificLecturer.id];
-            const lecturerAssignments = effectiveWorkloadData?.lecturerStats.find(s => s.lecturerId === specificLecturer.id)?.assignments || [];
+            const pref = effectivePrefs[specificLecturer.id] || DEFAULT_LECTURER_PREFERENCES[specificLecturer.id];
+            const wiStat = effectiveWorkloadData?.lecturerStats.find(s => s.lecturerId === specificLecturer.id);
+            const lecturerAssignments = wiStat?.assignments || [];
+            const recSummary = getLecturerSyncAndOverloadRecommendation(specificLecturer.id, lecturerAssignments, effectivePrefs);
             return (
               <div className="space-y-4">
                 <div className="text-center mb-6">
@@ -1178,6 +1647,30 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                       <div><strong>Satuan Kerja:</strong> {specificLecturer.department}</div>
                       <div><strong>Status Kesiapan:</strong> {pref?.readinessStatus || 'Siap Penuh'}</div>
                     </div>
+                    {(() => {
+                      const std = getWiGradeStandard(specificLecturer.grade);
+                      return (
+                        <div className="mt-2 pt-2 border-t border-slate-200 grid grid-cols-3 gap-2 text-[10px] bg-slate-50 p-2 rounded">
+                          <div>
+                            <strong className="block text-slate-900">Ranah Substansi &amp; Kompleksitas ({std.fullTitle}):</strong>
+                            <span className="text-slate-700">{std.ranahSubstansi}</span>
+                          </div>
+                          <div>
+                            <strong className="block text-slate-900">Fokus Peran Pembelajaran &amp; Diklat:</strong>
+                            <span className="text-slate-700">{std.fokusPeran}</span>
+                          </div>
+                          <div>
+                            <strong className="block text-slate-900">Luaran / Output Khas Jenjang:</strong>
+                            <span className="text-slate-700">{std.luaranOutput}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    {recSummary && recSummary.certificationList.length > 0 && (
+                      <div className="mt-1.5 text-[10px] bg-blue-50/70 border border-blue-200 rounded px-2 py-1 text-blue-950">
+                        <strong>Riwayat Sertifikasi WI:</strong> {recSummary.certificationList.join(' • ')}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1206,20 +1699,30 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                       <strong> Metode:</strong> {pref?.preferredMethods?.join(', ') || 'Klasikal, Blended'} • 
                       <strong> Lokasi:</strong> {pref?.preferredLocation || 'Keduanya (Salemba & Pondok Labu)'} • 
                       <strong> Triwulan:</strong> {pref?.availableQuarters?.join(', ') || 'TW I s.d. TW IV'}
+                      {pref?.isFormSubmitted && (
+                        <span className="ml-2 font-bold text-emerald-800">
+                          • ✓ Tersinkron Google Form ({pref.formTimestamp})
+                        </span>
+                      )}
                     </div>
+                    {pref?.specialAssignmentRoles && pref.specialAssignmentRoles.length > 0 && (
+                      <div className="text-[10px] text-slate-700 bg-slate-50 px-2 py-1 rounded border border-slate-200">
+                        <strong>Kesediaan Penugasan Khusus:</strong> {pref.specialAssignmentRoles.join(' • ')}
+                      </div>
+                    )}
 
                     {pref?.selectedPrograms && pref.selectedPrograms.length > 0 && (
                       <div className="mt-2 pt-2 border-t border-slate-200">
                         <div className="font-bold text-[11px] text-slate-800 mb-1">
-                          Daftar Program Diklat Terpilih &amp; Maksimal 2 Materi per Diklat:
+                          Daftar Program Diklat Terpilih &amp; Materi Pilihan:
                         </div>
                         <table className="w-full text-[10px] border border-slate-300">
                           <thead>
                             <tr className="bg-slate-100 text-slate-800">
                               <th className="p-1 border-r border-slate-300 text-center w-6">No</th>
                               <th className="p-1 border-r border-slate-300 text-left">Program Diklat Terpilih</th>
-                              <th className="p-1 border-r border-slate-300 text-left">Materi 1 (Mata Pelatihan Utama)</th>
-                              <th className="p-1 text-left">Materi 2 (Maksimal 2 Materi)</th>
+                              <th className="p-1 border-r border-slate-300 text-left">Materi 1 (Utama)</th>
+                              <th className="p-1 text-left">Materi 2 / Pilihan Tambahan</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
@@ -1228,7 +1731,11 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                                 <td className="p-1 text-center font-bold">{pIdx + 1}</td>
                                 <td className="p-1 font-semibold text-slate-900">[{progChoice.programCode}] {progChoice.programName}</td>
                                 <td className="p-1 text-amber-900 font-medium">{progChoice.subject1 || '-'}</td>
-                                <td className="p-1 text-blue-900 font-medium">{progChoice.subject2 || '-'}</td>
+                                <td className="p-1 text-blue-900 font-medium">
+                                  {progChoice.allSelectedSubjects && progChoice.allSelectedSubjects.length > 2
+                                    ? progChoice.allSelectedSubjects.slice(1).join('; ')
+                                    : (progChoice.subject2 || '-')}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -1242,8 +1749,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                 <div className="border border-slate-300 rounded-lg overflow-hidden">
                   <div className="bg-slate-100 px-3 py-1.5 font-bold font-sans text-xs border-b border-slate-300 uppercase flex justify-between items-center">
                     <span>III. PENETAPAN PENUGASAN MENGAJAR BERIMBANG TA 2027</span>
-                    <span className="text-[10px] text-emerald-900 bg-emerald-200 px-2 py-0.2 rounded font-mono font-bold">
-                      {lecturerAssignments.length} Program Diklat
+                    <span className="text-[10px] text-emerald-900 bg-emerald-200 px-2 py-0.2 rounded font-mono font-bold tabular-nums">
+                      {lecturerAssignments.length} Program · {wiStat?.totalJp ?? 0} JP (Target {wiStat?.targetJpMin ?? 16}–{wiStat?.targetJpMax ?? 36} JP)
                     </span>
                   </div>
                   <table className="w-full text-xs">
@@ -1252,8 +1759,9 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                         <th className="p-2 text-center w-8">No</th>
                         <th className="p-2 text-left">Program Pelatihan</th>
                         <th className="p-2 text-left">Mata Pelatihan Ditugaskan</th>
-                        <th className="p-2 text-center w-28">Jadwal Mulai</th>
-                        <th className="p-2 text-left w-36">Ruang / Kampus</th>
+                        <th className="p-2 text-center w-16">Beban JP</th>
+                        <th className="p-2 text-center w-24">Jadwal Mulai</th>
+                        <th className="p-2 text-left w-32">Ruang / Kampus</th>
                         <th className="p-2 text-center w-28">Kesesuaian Pilihan</th>
                       </tr>
                     </thead>
@@ -1263,17 +1771,40 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                           <td className="p-2 text-center font-bold">{aidx + 1}</td>
                           <td className="p-2 font-bold text-slate-900">{asg.programName}</td>
                           <td className="p-2 font-semibold text-amber-800">{asg.subject}</td>
+                          <td className="p-2 text-center font-mono font-bold tabular-nums">{getAssignmentEffectiveJp(asg)} JP</td>
                           <td className="p-2 text-center font-mono">{asg.dateAssigned}</td>
                           <td className="p-2 text-slate-600 text-[10px]">{asg.room || 'Kampus Salemba'}</td>
                           <td className="p-2 text-center">
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 block">
                               {asg.preferenceRank || 'Sesuai Rumpun'}
                             </span>
+                            {asg.jfSuitabilityMatch && (
+                              <span className="text-[9px] text-slate-600 font-semibold block mt-0.5">
+                                {asg.jfSuitabilityMatch}
+                              </span>
+                            )}
+                            {asg.syncBasis && (
+                              <span className="text-[8px] text-indigo-800 font-semibold block mt-0.5">
+                                {asg.syncBasis}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                  {recSummary && (recSummary.isOverloadPrograms || recSummary.isOverloadSubjects) && (
+                    <div className="p-2.5 bg-amber-50/80 border-t border-amber-300 text-[10px] text-slate-800 space-y-1">
+                      <div className="font-bold text-amber-950">
+                        Catatan Penyeimbangan Overload Pilihan ({recSummary.chosenProgramCount} Diklat / {recSummary.chosenSubjectCount} Materi Dipilih):
+                      </div>
+                      <p>{recSummary.overloadExplanation}</p>
+                      <div>
+                        <strong>Rekomendasi Diklat &amp; Materi yang Harus Dipilih (Proporsional {recSummary.gradeFullTitle}):</strong>{' '}
+                        {recSummary.recommendedSelections.map(r => `${r.programCode} [${r.subject1}]`).join('; ')}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Mutual Signatures with Plt. Kapuspimjemenhan */}
@@ -1291,6 +1822,544 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <div className="h-16"></div>
                     <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
                     <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan Badiklat Kemhan RI</p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ========================================================================= */}
+          {/* DOKUMEN 6: LAPORAN AUDIT KEPATUHAN PERMEN PANRB NO. 42 TAHUN 2021         */}
+          {/* ========================================================================= */}
+          {currentDocType === 'compliance-audit' && (() => {
+            const orders = getStoredWrittenOrders();
+            const adjustments = getStoredWiAkAdjustments();
+            const rates = getStoredAkJpRates();
+            const lecMap = new Map(LECTURERS_DATA.map((l) => [l.id, l]));
+            const progMap = new Map(TRAINING_PROGRAMS.map((p) => [p.id, p]));
+
+            const internalRows: Array<{
+              orderKey: string;
+              lecturer: Lecturer;
+              program: TrainingProgram;
+              subject: string;
+              jp: number;
+              evalRes: ReturnType<typeof evaluateCrossGradeCompliance>;
+            }> = [];
+
+            const wiAccum = new Map<
+              number,
+              { sessionCount: number; jpExact: number; jpStepUp1: number; jpStepDown1: number; jpOutOfLimit: number; teachingAk: number }
+            >();
+
+            for (const asg of effectiveAssignments) {
+              if (asg.isExternal || asg.lecturerId >= 900 || asg.role === 'Cadangan') continue;
+              const lecturer = lecMap.get(asg.lecturerId);
+              const program = progMap.get(asg.programId);
+              if (!lecturer || !program) continue;
+              const wiGrade = getWiGradeStandard(lecturer.grade).gradeKey;
+              const suit = evaluateSubjectSuitabilityForGrade(asg.subject, lecturer.grade, program);
+              const jp = getAssignmentEffectiveJp(asg);
+              const evalRes = evaluateCrossGradeCompliance(wiGrade, suit.recommendedGrade, jp, {
+                rates,
+                isAsn: true,
+              });
+              internalRows.push({
+                orderKey: `asg:${asg.id}`,
+                lecturer,
+                program,
+                subject: asg.subject,
+                jp,
+                evalRes,
+              });
+
+              const cur = wiAccum.get(lecturer.id) ?? {
+                sessionCount: 0,
+                jpExact: 0,
+                jpStepUp1: 0,
+                jpStepDown1: 0,
+                jpOutOfLimit: 0,
+                teachingAk: 0,
+              };
+              cur.sessionCount += 1;
+              if (evalRes.direction === 'EXACT') cur.jpExact += jp;
+              else if (evalRes.direction === 'STEP_UP_1') cur.jpStepUp1 += jp;
+              else if (evalRes.direction === 'STEP_DOWN_1') cur.jpStepDown1 += jp;
+              else cur.jpOutOfLimit += jp;
+              cur.teachingAk += evalRes.estimatedAk;
+              wiAccum.set(lecturer.id, cur);
+            }
+
+            const crossGradeRows = internalRows
+              .filter((r) => r.evalRes.direction !== 'EXACT')
+              .sort((a, b) => {
+                const rank = (d: typeof a.evalRes.direction) =>
+                  isOutOfPasal10Limit(d) ? 0 : d === 'STEP_UP_1' ? 1 : 2;
+                return rank(a.evalRes.direction) - rank(b.evalRes.direction) || a.program.startDate.localeCompare(b.program.startDate);
+              });
+
+            const outCount = crossGradeRows.filter((r) => isOutOfPasal10Limit(r.evalRes.direction)).length;
+            const stepUp1Count = crossGradeRows.filter((r) => r.evalRes.direction === 'STEP_UP_1').length;
+            const stepDown1Count = crossGradeRows.filter((r) => r.evalRes.direction === 'STEP_DOWN_1').length;
+            const pm1Total = stepUp1Count + stepDown1Count;
+            const recordedCount = crossGradeRows.filter(
+              (r) => r.evalRes.requiresWrittenOrder && Boolean(orders[r.orderKey]?.letterNumber),
+            ).length;
+            const compliantPct = internalRows.length > 0
+              ? Math.round(((internalRows.length - outCount) / internalRows.length) * 100)
+              : 100;
+
+            const wiSummaries = LECTURERS_DATA.map((lec) => {
+              const idStr = String(lec.id);
+              const stats = wiAccum.get(lec.id) ?? {
+                sessionCount: 0,
+                jpExact: 0,
+                jpStepUp1: 0,
+                jpStepDown1: 0,
+                jpOutOfLimit: 0,
+                teachingAk: 0,
+              };
+              return {
+                lec,
+                summary: computeWiAnnualAkSummary({
+                  lecturerId: idStr,
+                  grade: getWiGradeStandard(lec.grade).gradeKey,
+                  ...stats,
+                  adjustment: adjustments[idStr],
+                }),
+              };
+            });
+            const targetMetCount = wiSummaries.filter((x) => x.summary.status !== 'BELUM_TERCAPAI').length;
+
+            return (
+              <div className="space-y-4">
+                <div className="text-center space-y-1">
+                  <h4 className="font-bold text-sm uppercase font-sans text-slate-900 underline tracking-wide">
+                    LAPORAN AUDIT KEPATUHAN PERMEN PANRB NO. 42 TAHUN 2021 TA 2027
+                  </h4>
+                  <p className="text-[10.5px] text-slate-600 font-sans">
+                    {PERMEN_PANRB_42_META.bnri} · Acuan Pasal 8 (Uraian Tugas), Pasal 10–11 (Lintas Jenjang), dan Pasal 24–27 (Target AK)
+                  </p>
+                </div>
+
+                {/* 4-cell KPI summary strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-300 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-300 font-sans text-center">
+                  <div className="p-2.5">
+                    <div className="text-[9.5px] uppercase font-semibold text-slate-500">Kepatuhan Pasal 10 (±1)</div>
+                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">{compliantPct}%</div>
+                    <div className="text-[9px] text-slate-600">{internalRows.length - outCount}/{internalRows.length} sesi internal</div>
+                  </div>
+                  <div className="p-2.5">
+                    <div className="text-[9.5px] uppercase font-semibold text-slate-500">Sesi Lintas Jenjang ±1</div>
+                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">{pm1Total} Sesi</div>
+                    <div className="text-[9px] text-slate-600">Naik 1: {stepUp1Count} · Turun 1: {stepDown1Count} · ±2: {outCount}</div>
+                  </div>
+                  <div className="p-2.5">
+                    <div className="text-[9.5px] uppercase font-semibold text-slate-500">Surat Tugas Tercatat</div>
+                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">{recordedCount} / {pm1Total}</div>
+                    <div className="text-[9px] text-slate-600">Belum tercatat: {Math.max(0, pm1Total - recordedCount)}</div>
+                  </div>
+                  <div className="p-2.5">
+                    <div className="text-[9.5px] uppercase font-semibold text-slate-500">Target AK Tercapai</div>
+                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">{targetMetCount} / {LECTURERS_DATA.length} WI</div>
+                    <div className="text-[9px] text-slate-600">Mengajar (sim.) + unsur lain</div>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-600 font-sans leading-snug text-justify">
+                  {REGULATORY_SCOPE_NOTE}
+                </p>
+
+                {/* Section A: Cross-grade assignments */}
+                <div className="space-y-1.5">
+                  <h5 className="font-bold text-xs font-sans text-slate-900 uppercase">
+                    A. Rekap Penugasan Lintas Jenjang Aktif (Pasal 10 &amp; Pasal 11) — {crossGradeRows.length} Sesi
+                  </h5>
+                  <table className="w-full border border-slate-300 text-[9.5px] font-sans border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300">
+                        <th className="p-1.5 border-r border-slate-300 text-center w-7">No</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left">Widyaiswara &amp; Unsur</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left">Diklat &amp; Materi</th>
+                        <th className="p-1.5 border-r border-slate-300 text-center whitespace-nowrap">WI → Target</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left whitespace-nowrap">Status &amp; Pengali</th>
+                        <th className="p-1.5 border-r border-slate-300 text-right whitespace-nowrap">JP / AK</th>
+                        <th className="p-1.5 text-left">Surat Tugas Tertulis</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {crossGradeRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="p-3 text-center text-slate-500">
+                            Seluruh penugasan aktif internal berada pada jenjang setara (tidak terdapat penugasan lintas jenjang).
+                          </td>
+                        </tr>
+                      ) : (
+                        crossGradeRows.map((row, idx) => {
+                          const ord = orders[row.orderKey];
+                          const out = isOutOfPasal10Limit(row.evalRes.direction);
+                          return (
+                            <tr key={row.orderKey} className="border-b border-slate-200 align-top">
+                              <td className="p-1.5 border-r border-slate-200 text-center tabular-nums">{idx + 1}</td>
+                              <td className="p-1.5 border-r border-slate-200">
+                                <div className="font-semibold text-slate-900">{row.lecturer.name}</div>
+                                <div className="text-[8.5px] text-slate-500">{row.lecturer.category}</div>
+                              </td>
+                              <td className="p-1.5 border-r border-slate-200">
+                                <span className="font-semibold">{row.program.code}</span> — {row.subject}
+                              </td>
+                              <td className="p-1.5 border-r border-slate-200 text-center whitespace-nowrap">
+                                {row.evalRes.wiGrade} → {row.evalRes.targetGrade}
+                              </td>
+                              <td className="p-1.5 border-r border-slate-200 whitespace-nowrap">
+                                <div className={out ? 'font-bold text-red-700' : 'font-semibold text-slate-800'}>
+                                  {row.evalRes.shortLabel} ({row.evalRes.akMultiplierPercent}%)
+                                </div>
+                                <div className="text-[8.5px] text-slate-500">{row.evalRes.pasalRef}</div>
+                              </td>
+                              <td className="p-1.5 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                                {formatJpValue(row.jp)} JP / {formatAkValue(row.evalRes.estimatedAk)}
+                              </td>
+                              <td className="p-1.5">
+                                {out
+                                  ? 'Wajib realokasi (±2)'
+                                  : ord
+                                  ? `${ord.letterNumber}${ord.signedDate ? ` (${ord.signedDate})` : ''}`
+                                  : 'Belum dicatat'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Section B: Target AK Tahunan per Jenjang & 65 WI */}
+                <div className="space-y-2 pt-2">
+                  <h5 className="font-bold text-xs font-sans text-slate-900 uppercase">
+                    B. Rekap Target Angka Kredit Tahunan (Pasal 24, Pasal 25 &amp; Pasal 27)
+                  </h5>
+
+                  <table className="w-full border border-slate-300 text-[9.5px] font-sans border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300">
+                        <th className="p-1.5 border-r border-slate-300 text-left">Jenjang JF WI</th>
+                        <th className="p-1.5 border-r border-slate-300 text-center">Jumlah WI</th>
+                        <th className="p-1.5 border-r border-slate-300 text-right">Target Ps. 24</th>
+                        <th className="p-1.5 border-r border-slate-300 text-right">Pemeliharaan Ps. 25</th>
+                        <th className="p-1.5 border-r border-slate-300 text-right">Batas Maks. 150%</th>
+                        <th className="p-1.5 text-center">Tercapai</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {PERMEN42_GRADE_LIST.map((g) => {
+                        const group = wiSummaries.filter((x) => x.summary.grade === g.grade);
+                        const met = group.filter((x) => x.summary.status !== 'BELUM_TERCAPAI').length;
+                        return (
+                          <tr key={g.grade} className="border-b border-slate-200 tabular-nums">
+                            <td className="p-1.5 border-r border-slate-200 font-semibold">{g.fullTitle}</td>
+                            <td className="p-1.5 border-r border-slate-200 text-center">{group.length} WI</td>
+                            <td className="p-1.5 border-r border-slate-200 text-right">{formatAkValue(g.targetAkTahunan)} AK</td>
+                            <td className="p-1.5 border-r border-slate-200 text-right">{formatAkValue(g.targetAkPemeliharaan)} AK</td>
+                            <td className="p-1.5 border-r border-slate-200 text-right">{formatAkValue(g.maxAkTahunan)} AK</td>
+                            <td className="p-1.5 text-center">{group.length > 0 ? `${met} / ${group.length}` : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  <table className="w-full border border-slate-300 text-[9px] font-sans border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300">
+                        <th className="p-1 border-r border-slate-300 text-center w-6">No</th>
+                        <th className="p-1 border-r border-slate-300 text-left">Nama &amp; Kategori</th>
+                        <th className="p-1 border-r border-slate-300 text-left whitespace-nowrap">Jenjang</th>
+                        <th className="p-1 border-r border-slate-300 text-right whitespace-nowrap">Sesi &amp; JP</th>
+                        <th className="p-1 border-r border-slate-300 text-right whitespace-nowrap">AK Mengajar (Sim.)</th>
+                        <th className="p-1 border-r border-slate-300 text-right whitespace-nowrap">AK Lain</th>
+                        <th className="p-1 border-r border-slate-300 text-right whitespace-nowrap">Total / Target</th>
+                        <th className="p-1 text-left whitespace-nowrap">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wiSummaries.map(({ lec, summary }, idx) => (
+                        <tr key={lec.id} className="border-b border-slate-200 tabular-nums">
+                          <td className="p-1 border-r border-slate-200 text-center">{idx + 1}</td>
+                          <td className="p-1 border-r border-slate-200">
+                            <span className="font-semibold text-slate-900">{lec.name}</span>{' '}
+                            <span className="text-[8px] text-slate-500">({lec.category})</span>
+                          </td>
+                          <td className="p-1 border-r border-slate-200 whitespace-nowrap">
+                            Ahli {summary.grade}{summary.isMaintenanceMode ? ' · Ps.25' : ''}
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-right whitespace-nowrap">
+                            {summary.sessionCount} / {formatJpValue(summary.totalJp)} JP
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-right">{formatAkValue(summary.teachingAk)}</td>
+                          <td className="p-1 border-r border-slate-200 text-right">{formatAkValue(summary.nonTeachingAk)}</td>
+                          <td className="p-1 border-r border-slate-200 text-right font-semibold whitespace-nowrap">
+                            {formatAkValue(summary.totalAk)} / {formatAkValue(summary.targetAk)}
+                          </td>
+                          <td className="p-1 whitespace-nowrap">{summary.statusLabel}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <p className="text-[9.5px] text-slate-600 font-sans italic border border-slate-200 bg-slate-50 p-2 rounded">
+                  {AK_JP_RATE_DISCLAIMER}
+                </p>
+
+                {/* Signature block */}
+                <div className="mt-8 pt-4 flex justify-end text-xs font-sans">
+                  <div className="text-center w-80">
+                    <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
+                    <div className="h-16"></div>
+                    <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
+                    <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* DOCUMENT: TIMETABLE WIDYAISWARA TA 2027 */}
+          {currentDocType === 'wi-timetable' && (() => {
+            const allProfiles = buildAllWiTimetables({
+              assignments: effectiveAssignments,
+              preferencesMap: effectivePrefs,
+              leadershipOverrides,
+            });
+            const profile =
+              allProfiles.find((p) => p.lecturer.id === printTimetableWiId) ||
+              allProfiles[0];
+            if (!profile) return null;
+
+            return (
+              <div className="space-y-5">
+                {/* Inline WI picker hidden on print */}
+                <div className="print:hidden bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap items-center gap-3 font-sans text-xs">
+                  <span className="font-semibold text-slate-700">Pilih Widyaiswara untuk dicetak:</span>
+                  <select
+                    value={profile.lecturer.id}
+                    onChange={(e) => setPrintTimetableWiId(Number(e.target.value))}
+                    className="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium text-slate-900 cursor-pointer"
+                  >
+                    {allProfiles.map((p) => (
+                      <option key={p.lecturer.id} value={p.lecturer.id}>
+                        {p.lecturer.id}. {p.lecturer.name} — Ahli {p.wiGradeKey} ({p.activeSessionsCount} materi, {p.totalJp} JP)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Title Block */}
+                <div className="text-center border-b border-slate-300 pb-3 space-y-1">
+                  <h3 className="text-base sm:text-lg font-bold uppercase tracking-wide underline">
+                    Timetable Mengajar &amp; Penugasan Widyaiswara TA 2027
+                  </h3>
+                  <p className="text-xs font-sans text-slate-600">
+                    Pusat Kepemimpinan dan Manajemen Pertahanan BPSDM Han Kemhan RI · Acuan Permen PANRB No. 42 Tahun 2021
+                  </p>
+                </div>
+
+                {/* WI Identity Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-xs font-sans border border-slate-300 p-3 rounded bg-slate-50/60">
+                  <div><span className="text-slate-500">Nama Lengkap:</span> <strong className="text-slate-900">{profile.lecturer.name}</strong></div>
+                  <div><span className="text-slate-500">Jenjang Jabatan:</span> <strong className="text-slate-900">{profile.gradeStandard.fullTitle}</strong></div>
+                  <div><span className="text-slate-500">Pangkat / Gol.:</span> {profile.lecturer.rankTitle}</div>
+                  <div><span className="text-slate-500">NIP / NRP:</span> <span className="tabular-nums">{profile.lecturer.nipNrp}</span></div>
+                  <div><span className="text-slate-500">Unsur / Lokasi:</span> {profile.lecturer.category} · {profile.lecturer.location || 'Puspimjemenhan'}</div>
+                  <div><span className="text-slate-500">Beban Mengajar:</span> <strong className="tabular-nums">{profile.activeSessionsCount} materi aktif · {profile.totalJp} JP</strong>{profile.backupSessionsCount > 0 ? ` (+${profile.backupSessionsCount} cadangan)` : ''}</div>
+                  <div><span className="text-slate-500">Sebaran Bulan:</span> <span className="tabular-nums">{profile.busyMonthsCount} bulan aktif / {profile.freeMonths.length} bulan tersedia</span></div>
+                  <div><span className="text-slate-500">Simulasi AK / Target:</span> <strong className="tabular-nums">{formatAkValue(profile.totalAk)} / {formatAkValue(profile.targetAk)} AK</strong> ({profile.isMaintenanceMode ? 'Ps. 25' : 'Ps. 24'})</div>
+                </div>
+
+                {/* Narrative Summary & Recommendations */}
+                <div className="border border-slate-300 p-3 rounded space-y-1.5 font-sans text-[11px] leading-relaxed">
+                  <div className="font-bold text-slate-900 uppercase tracking-wide text-[10px]">
+                    I. Penjelasan Ringkas Jadwal &amp; Beban Mengajar
+                  </div>
+                  <p className="text-slate-800">{profile.overviewNarrative}</p>
+                  {profile.recommendations.length > 0 && (
+                    <div className="pt-1.5 border-t border-slate-200">
+                      <span className="font-semibold text-slate-700">Catatan Tindak Lanjut: </span>
+                      <span className="text-slate-700">{profile.recommendations.join(' ')}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 12-Month Compact Visual Strip */}
+                <div className="font-sans">
+                  <div className="font-bold text-slate-900 uppercase tracking-wide text-[10px] mb-1.5">
+                    II. Peta Aktivitas Bulanan Januari–Desember 2027
+                  </div>
+                  <table className="w-full border-collapse border border-slate-400 text-[9.5px] tabular-nums">
+                    <thead>
+                      <tr className="bg-slate-100">
+                        {MONTHS_2027_META.map((m) => (
+                          <th key={m.month} className="border border-slate-300 p-1 text-center font-bold">
+                            {m.shortName}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        {profile.monthlyCells.map((cell) => {
+                          const markers = profile.leadershipDuties
+                            .filter((d) => d.activeMonths.includes(cell.month))
+                            .map((d) => (d.role === 'Kakursus' ? 'K' : 'W'))
+                            .join('');
+                          return (
+                            <td
+                              key={cell.month}
+                              className={`border border-slate-300 p-1.5 text-center align-top ${
+                                cell.hasOverlap
+                                  ? 'bg-red-100 font-bold text-red-900'
+                                  : cell.teachingSessions > 0
+                                    ? 'bg-slate-200 font-semibold text-slate-900'
+                                    : markers
+                                      ? 'bg-amber-50 font-semibold text-amber-900'
+                                      : 'text-slate-400'
+                              }`}
+                            >
+                              <div>{cell.teachingSessions > 0 ? `${cell.teachingSessions} mtr` : markers || '-'}</div>
+                              {cell.teachingSessions > 0 && (
+                                <div className="text-[8.5px] font-normal text-slate-700">
+                                  ~{cell.estimatedJp} JP{markers ? ` · ${markers}` : ''}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p className="text-[9px] text-slate-500 mt-1">
+                    Keterangan: angka = jumlah materi aktif pada bulan tersebut · K = Kakursus · W = Wakakursus · Bulan kosong ({formatMonthListId(profile.freeMonths.map((m) => m.month)) || '-'}) tersedia untuk tugas Pasal 8 non-tatap muka.
+                  </p>
+                </div>
+
+                {/* Chronological Schedule Table */}
+                <div className="font-sans">
+                  <div className="font-bold text-slate-900 uppercase tracking-wide text-[10px] mb-1.5">
+                    III. Rincian Kronologis Penugasan Mengajar &amp; Penjelasannya
+                  </div>
+                  <table className="w-full border-collapse border border-slate-400 text-[9.5px]">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-400">
+                        <th className="p-1.5 border-r border-slate-300 text-center w-6">No</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left">Diklat &amp; Mata Pelatihan</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left whitespace-nowrap">Periode &amp; Metode</th>
+                        <th className="p-1.5 border-r border-slate-300 text-center whitespace-nowrap">Peran / JP</th>
+                        <th className="p-1.5 border-r border-slate-300 text-left whitespace-nowrap">Permen 42/2021</th>
+                        <th className="p-1.5 text-left">Penjelasan Jadwal &amp; Kesesuaian</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profile.sessions.map((s, idx) => (
+                        <tr key={s.id} className="border-b border-slate-300 align-top">
+                          <td className="p-1.5 border-r border-slate-200 text-center tabular-nums">{idx + 1}</td>
+                          <td className="p-1.5 border-r border-slate-200">
+                            <div className="font-bold text-slate-900">{s.program.code} · {s.subject}</div>
+                            <div className="text-[8.5px] text-slate-600">{s.program.name}</div>
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200 tabular-nums">
+                            {s.windows.length > 1 ? (
+                              <div className="space-y-0.5">
+                                {s.windows.map((w, wi) => (
+                                  <div key={wi}><strong>{w.label}:</strong> {w.displayDate}</div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div>{s.program.displayDate}</div>
+                            )}
+                            <div className="text-[8.5px] text-slate-600">{s.program.method} · {s.room}</div>
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200 text-center whitespace-nowrap tabular-nums">
+                            <div className="font-semibold">{s.role}</div>
+                            <div>{s.jp} JP</div>
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200 tabular-nums">
+                            <div className="font-semibold">{s.compliance.statusLabel}</div>
+                            <div className="text-[8.5px] text-slate-600">
+                              AK: {formatAkValue(s.compliance.estimatedAk)} ({s.compliance.akMultiplierPercent}%)
+                            </div>
+                            {s.compliance.letterNumber && (
+                              <div className="text-[8.5px] text-emerald-800">ST: {s.compliance.letterNumber}</div>
+                            )}
+                          </td>
+                          <td className="p-1.5 text-[8.5px] leading-snug text-slate-700">
+                            <div>{s.scheduleExplanation}</div>
+                            <div className="mt-0.5">{s.fitExplanation}</div>
+                          </td>
+                        </tr>
+                      ))}
+                      {profile.sessions.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="p-3 text-center text-slate-500">
+                            Belum ada penugasan mengajar untuk Widyaiswara ini.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Leadership Duties Table if present */}
+                {profile.leadershipDuties.length > 0 && (
+                  <div className="font-sans">
+                    <div className="font-bold text-slate-900 uppercase tracking-wide text-[10px] mb-1.5">
+                      IV. Peran Pimpinan Diklat (Kakursus / Wakakursus)
+                    </div>
+                    <table className="w-full border-collapse border border-slate-400 text-[9.5px]">
+                      <thead>
+                        <tr className="bg-slate-100 border-b border-slate-400">
+                          <th className="p-1.5 border-r border-slate-300 text-left">Diklat</th>
+                          <th className="p-1.5 border-r border-slate-300 text-center whitespace-nowrap">Peran</th>
+                          <th className="p-1.5 border-r border-slate-300 text-left">Periode</th>
+                          <th className="p-1.5 text-left">Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {profile.leadershipDuties.map((d) => (
+                          <tr key={`${d.program.id}-${d.role}`} className="border-b border-slate-300 align-top">
+                            <td className="p-1.5 border-r border-slate-200 font-semibold">
+                              {d.program.code} · {d.program.name}
+                            </td>
+                            <td className="p-1.5 border-r border-slate-200 text-center font-semibold">
+                              {d.role}
+                            </td>
+                            <td className="p-1.5 border-r border-slate-200 tabular-nums">
+                              {d.windows.length > 1
+                                ? d.windows.map((w) => `${w.label}: ${w.displayDate}`).join('; ')
+                                : d.program.displayDate}
+                            </td>
+                            <td className="p-1.5 text-[8.5px] text-slate-700">{d.explanation}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <p className="text-[9px] text-slate-600 font-sans italic border border-slate-200 bg-slate-50 p-2 rounded">
+                  {AK_JP_RATE_DISCLAIMER}
+                </p>
+
+                {/* Official Signature Block */}
+                <div className="mt-6 pt-4 flex justify-end text-xs font-sans">
+                  <div className="text-center w-80">
+                    <p>Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    <p className="font-bold">Plt. Kepala Pusat Kepemimpinan dan Manajemen Pertahanan</p>
+                    <div className="h-16"></div>
+                    <p className="font-bold underline">Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</p>
+                    <p className="text-[10px] text-slate-500">Plt. Kapuspimjemenhan BPSDM Han Kemhan RI</p>
                   </div>
                 </div>
               </div>

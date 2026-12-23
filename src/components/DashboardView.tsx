@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { 
   TRAINING_PROGRAMS, 
+  CATALOG_CURRICULUM_STATS,
   TrainingProgram 
 } from '../data/programsData.ts';
-import { LECTURERS_DATA } from '../data/lecturersData.ts';
+import { LECTURERS_DATA, LecturerPreference, getStoredExternalSpeakers } from '../data/lecturersData.ts';
+import { AssignmentRecord, getWorkloadDistributionSummary } from '../data/assignmentStore.ts';
+import { SubMateriOverride } from '../data/subMateriMappingStore.ts';
+import { AnalyticsChartsPanel } from './AnalyticsChartsPanel.tsx';
 import { 
   Shield, 
   BookOpen, 
@@ -15,12 +19,15 @@ import {
   AlertTriangle,
   ArrowRight, 
   CheckCircle,
-  FileSpreadsheet,
-  Cpu,
-  Building,
   Target,
   ClipboardList,
-  Printer
+  Printer,
+  Scale,
+  Globe,
+  ExternalLink,
+  Sparkles,
+  Layers,
+  ShieldCheck
 } from 'lucide-react';
 import { ActiveTab } from './Header.tsx';
 
@@ -28,33 +35,45 @@ interface DashboardViewProps {
   setActiveTab: (tab: ActiveTab) => void;
   onSelectProgram: (prog: TrainingProgram) => void;
   conflictCount: number;
-  onOpenPrintRecap?: (docType?: 'workload-report' | 'program-recap' | 'comprehensive-recap') => void;
+  onOpenPrintRecap?: (docType?: 'workload-report' | 'program-recap' | 'comprehensive-recap' | 'compliance-audit') => void;
+  onTriggerAutoBalance?: () => void;
+  assignments?: AssignmentRecord[];
+  preferencesMap?: Record<number, LecturerPreference>;
+  subMateriOverrides?: Record<string, SubMateriOverride>;
+  onNavigateToLecturer?: (lecturerId: number, destination?: 'lecturers' | 'wi-form') => void;
+  onOpenRundownForProgram?: (prog: TrainingProgram) => void;
+  onOpenWiTimetable?: (lecturerId?: number) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ 
   setActiveTab, 
   onSelectProgram,
   conflictCount,
-  onOpenPrintRecap 
+  onOpenPrintRecap,
+  onTriggerAutoBalance,
+  assignments = [],
+  preferencesMap,
+  subMateriOverrides,
+  onNavigateToLecturer,
+  onOpenRundownForProgram,
+  onOpenWiTimetable
 }) => {
   // Compute analytics
   const totalPrograms = TRAINING_PROGRAMS.length;
   const totalLecturers = LECTURERS_DATA.length;
   const totalCapacity = TRAINING_PROGRAMS.reduce((acc, curr) => acc + (curr.capacity || 0), 0);
 
-  const klasikalCount = TRAINING_PROGRAMS.filter(p => p.method === 'Klasikal').length;
-  const blendedCount = TRAINING_PROGRAMS.filter(p => p.method === 'Blended Learning').length;
-  const daringCount = TRAINING_PROGRAMS.filter(p => p.method === 'Daring (PJJ)').length;
+  const workloadSummary = useMemo(
+    () => getWorkloadDistributionSummary(assignments, preferencesMap),
+    [assignments, preferencesMap]
+  );
+  const externalSpeakers = useMemo(() => getStoredExternalSpeakers(), []);
 
-  const diasramakanCount = TRAINING_PROGRAMS.filter(p => p.boarding === 'Diasramakan').length;
-  const tidakDiasramakanCount = TRAINING_PROGRAMS.filter(p => p.boarding === 'Tidak Diasramakan').length;
-  const onlineCount = TRAINING_PROGRAMS.filter(p => p.boarding.includes('Daring')).length;
-
-  // Upcoming in Q1 (Jan - Mar 2027)
+  // Upcoming in Q1 (Jan - Mar 2027), sorted chronologically
   const q1Programs = TRAINING_PROGRAMS.filter(p => {
-    const month = parseInt(p.startDate.split('-')[1]);
+    const month = parseInt(p.startDate.split('-')[1], 10);
     return month >= 1 && month <= 3;
-  });
+  }).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
 
   return (
     <div className="space-y-6 pb-12">
@@ -86,22 +105,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h2>
           
           <p className="mt-3 text-slate-300 text-sm sm:text-base leading-relaxed">
-            Pusat Kepemimpinan dan Manajemen Pertahanan BPSDM Han Kemhan RI menyelenggarakan 43 Program Diklat strategis (372 Kode Materi <code>01_01</code> s.d. <code>43_07</code>) yang diampu oleh 60 Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) serta Alokasi Pemateri Eksternal.
+            Pusat Kepemimpinan dan Manajemen Pertahanan BPSDM Han Kemhan RI menyelenggarakan {CATALOG_CURRICULUM_STATS.totalPrograms} Program Diklat strategis ({CATALOG_CURRICULUM_STATS.totalSubjects} Kode Materi <code>{CATALOG_CURRICULUM_STATS.firstCode}</code> s.d. <code>{CATALOG_CURRICULUM_STATS.lastCode}</code>) yang diampu oleh {totalLecturers} Widyaiswara Internal (Satker Puspimjemenhan BPSDM Han Kemhan RI) serta Alokasi Satker Pemateri Eksternal.
           </p>
 
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            {onTriggerAutoBalance && (
+              <button
+                onClick={onTriggerAutoBalance}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20 cursor-pointer"
+              >
+                <Scale className="w-4 h-4 text-slate-950" />
+                <span>⚡ Otomatis Keberimbangan Tugas</span>
+              </button>
+            )}
             <button
               onClick={() => setActiveTab('wi-form')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm hover:bg-amber-400 transition shadow-lg shadow-amber-500/20 cursor-pointer"
             >
               <ClipboardList className="w-4 h-4 text-slate-950" />
-              <span>Form Identifikasi 60 WI</span>
+              <span>Form Identifikasi {totalLecturers} WI</span>
             </button>
             <button
               onClick={() => setActiveTab('rundown')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 font-bold text-sm transition cursor-pointer"
             >
-              <Clock className="w-4 h-4 text-slate-950" />
+              <Clock className="w-4 h-4 text-emerald-400" />
               <span>Susun Rundown Otomatis</span>
             </button>
             {onOpenPrintRecap && (
@@ -118,14 +146,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-sm transition cursor-pointer"
             >
               <Users className="w-4 h-4 text-amber-400" />
-              <span>60 WI &amp; Pemateri Eksternal</span>
+              <span>{totalLecturers} WI &amp; Satker Eksternal</span>
             </button>
             <button
               onClick={() => setActiveTab('catalog')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-sm transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <BookOpen className="w-4 h-4 text-amber-400" />
               <span>Jelajahi 43 Katalog Diklat</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('submateri-mapping')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/40 font-semibold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Layers className="w-4 h-4 text-amber-400" />
+              <span>Mapping Sub-Sub Materi</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('compliance')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/40 font-semibold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Audit Permen 42/2021</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => (onOpenWiTimetable ? onOpenWiTimetable() : setActiveTab('schedule'))}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Timetable 65 WI</span>
             </button>
           </div>
         </div>
@@ -134,11 +184,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="mt-8 pt-4 border-t border-slate-700/80 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-white">Lokasi Diklat:</span>
-            <span>Kampus Salemba (Jakarta Pusat) & Kampus Pondok Labu (Jakarta Selatan)</span>
+            <span>Kampus Salemba (Jakarta Pusat) &amp; Kampus Pondok Labu (Jakarta Selatan)</span>
           </div>
           <div className="flex items-center gap-4 text-amber-300 font-medium">
-            <span>• Terakreditasi LAN RI</span>
-            <span>• Standar Mutu Badiklat Kemhan</span>
+            <button onClick={() => setActiveTab('wi-form')} className="hover:underline cursor-pointer">• Ketentuan 4 Jenjang JF WI</button>
+            <button onClick={() => setActiveTab('lecturers')} className="hover:underline cursor-pointer">• 100% Sinergi TNI-Sipil</button>
+            <button onClick={() => setActiveTab('compliance')} className="hover:underline cursor-pointer whitespace-nowrap">• Audit Permen PANRB 42/2021</button>
           </div>
         </div>
       </div>
@@ -157,21 +208,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={() => setActiveTab('lecturers')}
-            className="px-3.5 py-1.5 bg-red-800 hover:bg-red-700 text-white text-xs font-semibold rounded-lg transition"
-          >
-            Tinjau & Resolusi
-          </button>
+          <div className="flex items-center gap-2">
+            {onTriggerAutoBalance && (
+              <button
+                onClick={onTriggerAutoBalance}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition cursor-pointer"
+              >
+                ⚡ Seimbangkan Otomatis
+              </button>
+            )}
+            <button
+              onClick={() => setActiveTab('lecturers')}
+              className="px-3.5 py-1.5 bg-red-800 hover:bg-red-700 text-white text-xs font-semibold rounded-lg transition cursor-pointer"
+            >
+              Tinjau &amp; Resolusi
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Metrics Row */}
+      {/* Clickable Connected Metrics Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('catalog')}
+          className="bg-white rounded-xl p-5 border border-slate-200 hover:border-blue-400 hover:shadow-md shadow-sm text-left transition cursor-pointer group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Program Diklat</span>
-            <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 group-hover:text-blue-700">Program Diklat</span>
+            <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition">
               <BookOpen className="w-5 h-5" />
             </div>
           </div>
@@ -179,31 +244,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-3xl font-black text-slate-900">{totalPrograms}</span>
             <span className="text-xs text-slate-500 ml-1.5 font-medium">Program</span>
           </div>
-          <div className="mt-2 text-xs text-slate-600 flex items-center gap-1">
-            <span className="text-emerald-700 font-bold">100% Terpetakan</span> dalam TA 2027
+          <div className="mt-2 text-xs text-blue-700 font-semibold flex items-center justify-between">
+            <span>{CATALOG_CURRICULUM_STATS.totalSubjects} Kode Materi ({CATALOG_CURRICULUM_STATS.firstCode}–{CATALOG_CURRICULUM_STATS.lastCode})</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100" />
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('lecturers')}
+          className="bg-white rounded-xl p-5 border border-slate-200 hover:border-amber-400 hover:shadow-md shadow-sm text-left transition cursor-pointer group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Widyaiswara Puspimjemen</span>
-            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 group-hover:text-amber-700">Widyaiswara Puspimjemen</span>
+            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-slate-950 transition">
               <Users className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
             <span className="text-3xl font-black text-slate-900">{totalLecturers}</span>
-            <span className="text-xs text-slate-500 ml-1.5 font-medium">Personel</span>
+            <span className="text-xs text-slate-500 ml-1.5 font-medium">WI + {externalSpeakers.length} Satker Eksternal</span>
           </div>
-          <div className="mt-2 text-xs text-slate-600 flex items-center gap-1">
-            <span className="text-amber-800 font-bold">41 Militer (TNI)</span> • 26 Sipil (PNS)
+          <div className="mt-2 text-xs text-amber-800 font-semibold flex items-center justify-between">
+            <span>{workloadSummary.totalTniLecturers} Militer (TNI) • {workloadSummary.totalSipilLecturers} Sipil (PNS)</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100" />
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('schedule')}
+          className="bg-white rounded-xl p-5 border border-slate-200 hover:border-emerald-400 hover:shadow-md shadow-sm text-left transition cursor-pointer group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Alokasi Peserta</span>
-            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 group-hover:text-emerald-700">Total Alokasi Peserta</span>
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition">
               <Target className="w-5 h-5" />
             </div>
           </div>
@@ -211,167 +286,161 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-3xl font-black text-slate-900">{totalCapacity.toLocaleString()}</span>
             <span className="text-xs text-slate-500 ml-1.5 font-medium">Peserta</span>
           </div>
-          <div className="mt-2 text-xs text-slate-600 flex items-center gap-1">
-            TNI, ASN PNS, dan PPPK Kemhan
+          <div className="mt-2 text-xs text-emerald-700 font-semibold flex items-center justify-between">
+            <span>Lihat Jadwal &amp; Kalender 2027</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100" />
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('rundown')}
+          className="bg-white rounded-xl p-5 border border-slate-200 hover:border-purple-400 hover:shadow-md shadow-sm text-left transition cursor-pointer group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Ragam Pembelajaran</span>
-            <div className="w-9 h-9 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 group-hover:text-purple-700">Rundown &amp; Metode Diklat</span>
+            <div className="w-9 h-9 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition">
               <TrendingUp className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-black text-slate-900">3</span>
-            <span className="text-xs text-slate-500 ml-1.5 font-medium">Metode Pelaksanaan</span>
+            <span className="text-3xl font-black text-slate-900">43</span>
+            <span className="text-xs text-slate-500 ml-1.5 font-medium">Rundown Otomatis</span>
           </div>
-          <div className="mt-2 text-xs text-slate-600 flex items-center gap-1">
-            Klasikal, Blended, & Daring
+          <div className="mt-2 text-xs text-purple-700 font-semibold flex items-center justify-between">
+            <span>Susun &amp; Edit Rundown Acara</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100" />
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* Workload Balancer Spotlight Card */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 text-white border border-slate-700/80 shadow-lg flex flex-wrap items-center justify-between gap-6">
-        <div className="max-w-2xl space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30">
-              <CheckCircle className="w-3.5 h-3.5" />
-              <span>Beban Berimbang & Sinergi TNI-Sipil (100% Terpenuhi)</span>
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30">
-              <Award className="w-3.5 h-3.5" />
-              <span>Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</span>
-            </span>
+      {/* Interactive Automatic Task Balancing & Hyperlink Directory Spotlight Card */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 text-white border border-slate-700/80 shadow-lg space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div className="max-w-2xl space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30 tabular-nums">
+                <CheckCircle className="w-3.5 h-3.5" />
+                <span>Otomatis Keberimbangan Tugas &amp; JP ({workloadSummary.balanceIndexPercent}% Berimbang · {workloadSummary.totalAssignedJp} JP / {workloadSummary.averageJpPerLecturer} JP per WI · {workloadSummary.tniSipilSynergyRatePercent}% Sinergi TNI-Sipil)</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30">
+                <Award className="w-3.5 h-3.5" />
+                <span>Plt. Kapuspimjemenhan: Laksamana Pertama TNI Anis Rusdiyono, S.T., M.M.</span>
+              </span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-white">
+              Fitur Otomatis Keberimbangan Tugas {totalLecturers} Widyaiswara ({workloadSummary.totalAssignedJp} JP) &amp; Alokasi Satker Eksternal
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Sistem menyeimbangkan penugasan dan total jam mengajar (<strong>{workloadSummary.totalAssignedJp} JP</strong> · rata-rata <strong>{workloadSummary.averageJpPerLecturer} JP/WI</strong> · target proporsional <strong>{workloadSummary.targetJpBandMin}–{workloadSummary.targetJpBandMax} JP</strong>) bagi seluruh {totalLecturers} Widyaiswara Satker <strong>Puspimjemenhan BPSDM Han Kemhan RI</strong> ({LECTURERS_DATA.filter(l => l.grade === 'Madya').length} Ahli Madya, {LECTURERS_DATA.filter(l => l.grade === 'Muda').length} Ahli Muda, {LECTURERS_DATA.filter(l => l.grade === 'Pertama').length} Ahli Pertama · {workloadSummary.totalTniLecturers} Militer TNI &amp; {workloadSummary.totalSipilLecturers} Sipil PNS) dengan <strong>Azas Keberimbangan TNI dan Sipil</strong> serta edit langsung beban JP per WI.
+            </p>
           </div>
-          <h3 className="text-lg sm:text-xl font-black text-white">
-            Distribusi Tugas Mengajar Berimbang 60 Widyaiswara &amp; Alokasi Pemateri Eksternal TA 2027
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Seluruh 60 Widyaiswara Satker <strong>Puspimjemenhan BPSDM Han Kemhan RI</strong> (40 Ahli Madya, 11 Ahli Muda, 9 Ahli Pertama • 39 Militer TNI &amp; 21 Sipil PNS Kemhan) 
-            telah terdistribusi secara merata dengan menerapkan <strong>Azas Keberimbangan antara TNI dan Sipil</strong> serta didukung <strong>Alokasi Pemateri Eksternal</strong> (di luar Satker Puspimjemenhan BPSDM Han Kemhan RI).
-          </p>
-          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
-            <span className="flex items-center gap-1 text-emerald-400 font-semibold">
-              ✓ 100% (43/43 Diklat) Sinergi Berimbang TNI - Sipil
-            </span>
-            <span className="flex items-center gap-1 text-amber-400 font-semibold">
-              ✓ Beban Merata 60 WI: 39 TNI &amp; 21 PNS (Avg 2.4 Diklat)
-            </span>
-            <span className="flex items-center gap-1 text-blue-300 font-semibold">
-              ✓ Bebas Tumpang Tindih &amp; Zero Benturan Waktu
-            </span>
-          </div>
-        </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          {onOpenPrintRecap && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onTriggerAutoBalance && (
+              <button
+                onClick={onTriggerAutoBalance}
+                className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-500/20 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-slate-950" />
+                <span>⚡ Jalankan Otomatis Keberimbangan Tugas</span>
+              </button>
+            )}
+            {onOpenPrintRecap && (
+              <button
+                onClick={() => onOpenPrintRecap('workload-report')}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition shadow-md shadow-amber-500/20 cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-slate-950" />
+                <span>Cetak Rekap Beban {totalLecturers} WI</span>
+              </button>
+            )}
             <button
-              onClick={() => onOpenPrintRecap('workload-report')}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition shadow-md shadow-amber-500/20 cursor-pointer"
+              onClick={() => setActiveTab('wi-form')}
+              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-600 transition cursor-pointer"
             >
-              <Printer className="w-4 h-4 text-slate-950" />
-              <span>Cetak Rekap Beban 60 WI</span>
+              <span>Form Identifikasi {totalLecturers} WI</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
-          )}
-          <button
-            onClick={() => setActiveTab('wi-form')}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-600 transition cursor-pointer"
-          >
-            <span>Form Identifikasi 60 WI</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Methods & Boarding Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Card 1: Distribusi Metode Pelatihan */}
-        <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm">
-          <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-amber-600" />
-            <span>Distribusi Berdasarkan Metode Pembelajaran</span>
-          </h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Komposisi pendekatan diklat klasikal (tatap muka penuh), blended learning, dan daring (PJJ).
-          </p>
-
-          <div className="mt-5 space-y-4">
-            <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700">Metode Klasikal (Tatap Muka Penuh)</span>
-                <span className="text-slate-900 font-bold">{klasikalCount} Diklat ({Math.round(klasikalCount / totalPrograms * 100)}%)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${(klasikalCount / totalPrograms) * 100}%` }}></div>
-              </div>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">Di antaranya: Berpikir Kreatif, Komunikasi Efektif, Suskatjemen Eksekutif, Cyber Defence, dll.</span>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700">Blended Learning (Kombinasi Daring & Tatap Muka)</span>
-                <span className="text-slate-900 font-bold">{blendedCount} Diklat ({Math.round(blendedCount / totalPrograms * 100)}%)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-amber-500 rounded-full" style={{ width: `${(blendedCount / totalPrograms) * 100}%` }}></div>
-              </div>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">Di antaranya: PKA, PKP, Susjemen Litbang Han, Susjemen Kepemimpinan Tk II, Alih Golongan, dll.</span>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700">Daring PJJ (Pelatihan Jarak Jauh via Zoom/LMS)</span>
-                <span className="text-slate-900 font-bold">{daringCount} Diklat ({Math.round(daringCount / totalPrograms * 100)}%)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${(daringCount / totalPrograms) * 100}%` }}></div>
-              </div>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">Di antaranya: PJJ Agile Change, PJJ Mastering Effective Comm, PJJ Strategic Management, dll.</span>
-            </div>
           </div>
         </div>
 
-        {/* Card 2: Penginapan & Asrama */}
-        <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm">
-          <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-            <Building className="w-4 h-4 text-emerald-600" />
-            <span>Fasilitas Asrama & Penyelenggaraan</span>
-          </h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Status akomodasi peserta selama mengikuti kegiatan pendidikan dan pelatihan di kampus Badiklat.
-          </p>
-
-          <div className="grid grid-cols-3 gap-3 mt-5">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-              <span className="text-2xl font-black text-amber-700 block">{diasramakanCount}</span>
-              <span className="text-xs font-semibold text-slate-700 mt-1 block">Diasramakan</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Fasilitas barak/wisma</span>
+        {/* Interactive Hyperlink Strip: Click any Widyaiswara or External Satker to jump directly */}
+        <div className="pt-4 border-t border-slate-800/90 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-amber-300 text-[11px] uppercase tracking-wider">
+                Akses Cepat Hyperlink {totalLecturers} Widyaiswara (Klik Nama untuk Detail WI):
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('lecturers')}
+                className="text-[11px] text-amber-400 hover:underline font-semibold cursor-pointer"
+              >
+                Lihat Semua {totalLecturers} WI →
+              </button>
             </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-              <span className="text-2xl font-black text-blue-700 block">{tidakDiasramakanCount}</span>
-              <span className="text-xs font-semibold text-slate-700 mt-1 block">Tidak Diasramakan</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Pendidikan harian</span>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-              <span className="text-2xl font-black text-emerald-700 block">{onlineCount}</span>
-              <span className="text-xs font-semibold text-slate-700 mt-1 block">Online / PJJ</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Tanpa asrama fisik</span>
+            <div className="flex flex-wrap gap-1.5">
+              {LECTURERS_DATA.slice(0, 10).map((lec) => (
+                <button
+                  key={lec.id}
+                  type="button"
+                  onClick={() => onNavigateToLecturer ? onNavigateToLecturer(lec.id, 'lecturers') : setActiveTab('lecturers')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-700 hover:border-amber-400 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1"
+                >
+                  <span className="font-mono text-[10px] opacity-75">#{lec.id}</span>
+                  <span>{lec.name.split(',')[0]}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setActiveTab('lecturers')}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-[11px] font-bold transition cursor-pointer"
+              >
+                + {Math.max(0, LECTURERS_DATA.length - 10)} Widyaiswara Lainnya
+              </button>
             </div>
           </div>
 
-          <div className="mt-4 p-3 rounded-lg bg-amber-50/70 border border-amber-200/60 text-xs text-amber-900">
-            <strong>Catatan Satker:</strong> Peserta diklat berstatus diasramakan mendapatkan akomodasi kamar wisma, konsumsi 3x sehari, 
-            serta sarana olahraga dan perpustakaan di lingkungan Badiklat Kemhan (Salemba atau Pondok Labu).
+          <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-emerald-300 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Akses Cepat Hyperlink Satker Pemateri Eksternal (Klik Satker):</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('lecturers')}
+                className="text-[11px] text-emerald-400 hover:underline font-semibold cursor-pointer"
+              >
+                Kelola Satker Eksternal →
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {externalSpeakers.slice(0, 8).map((ext) => (
+                <button
+                  key={ext.id}
+                  type="button"
+                  onClick={() => onNavigateToLecturer ? onNavigateToLecturer(ext.id, 'lecturers') : setActiveTab('lecturers')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-emerald-500 text-amber-200 hover:text-slate-950 border border-slate-700 hover:border-emerald-400 text-[11px] font-semibold transition cursor-pointer"
+                >
+                  {ext.name}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Upcoming Programs Highlights (Q1 2027) */}
+      {/* Interactive Data Visualization Charts */}
+      <AnalyticsChartsPanel
+        assignments={assignments}
+        workloadSummary={workloadSummary}
+        subMateriOverrides={subMateriOverrides}
+        onNavigateTab={setActiveTab}
+      />
+
+      {/* Upcoming Programs Highlights (Q1 2027) with Multi-Feature Hyperlinks */}
       <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
@@ -380,7 +449,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span>Program Diklat Mendatang: Triwulan I (Januari - Maret 2027)</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Terdapat {q1Programs.length} program pelatihan prioritas yang siap dimulai pada awal Tahun Anggaran 2027.
+              Terdapat {q1Programs.length} program pelatihan prioritas pada awal TA 2027. Klik kartu untuk detail silabus atau tombol Rundown untuk menyusun jadwal acara.
             </p>
           </div>
           <button
@@ -424,14 +493,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </p>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600 flex items-center justify-between">
-                <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  {prog.displayDate.split('|')[0]}
+              <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600 flex items-center justify-between gap-2">
+                <span className="flex items-start gap-1 text-[11px] font-medium text-slate-500 leading-snug min-w-0">
+                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                  <span className="line-clamp-2">{prog.displayDate}</span>
                 </span>
-                <span className="text-xs font-bold text-slate-900">
-                  {prog.capacity} Org
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  {onOpenRundownForProgram && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenRundownForProgram(prog)}
+                      className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                    >
+                      Rundown
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectProgram(prog)}
+                    className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold cursor-pointer"
+                  >
+                    Detail ({prog.capacityLabel ? 'Zoom' : `${prog.capacity} Org`})
+                  </button>
+                </div>
               </div>
             </div>
           ))}

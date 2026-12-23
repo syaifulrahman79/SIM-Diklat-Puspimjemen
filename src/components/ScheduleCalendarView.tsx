@@ -1,5 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { TRAINING_PROGRAMS, TrainingProgram } from '../data/programsData.ts';
+import { Lecturer, LecturerPreference } from '../data/lecturersData.ts';
+import { AssignmentRecord, ProgramLeadershipOverride } from '../data/assignmentStore.ts';
+import { WiTimetableView } from './WiTimetableView.tsx';
 import { 
   Calendar, 
   Clock, 
@@ -10,6 +13,7 @@ import {
   Layers, 
   Download,
   CalendarDays,
+  CalendarRange,
   Sparkles,
   Search,
   X
@@ -17,6 +21,18 @@ import {
 
 interface ScheduleCalendarViewProps {
   onSelectProgram: (prog: TrainingProgram) => void;
+  assignments?: AssignmentRecord[];
+  preferencesMap?: Record<number, LecturerPreference>;
+  leadershipOverrides?: Record<number, ProgramLeadershipOverride>;
+  initialMode?: 'calendar' | 'wi-timetable';
+  focusedLecturerId?: number | null;
+  onModeChange?: (mode: 'calendar' | 'wi-timetable') => void;
+  onSelectLecturer?: (lecturerId: number) => void;
+  onOpenRundownForProgram?: (prog: TrainingProgram) => void;
+  onOpenHanjarForSubject?: (prog: TrainingProgram, subject: string) => void;
+  onOpenComplianceAudit?: () => void;
+  onOpenPrintTimetable?: (lec: Lecturer) => void;
+  onOpenWiFormForLecturer?: (lecturerId: number) => void;
 }
 
 const MONTHS_2027 = [
@@ -35,15 +51,79 @@ const MONTHS_2027 = [
 ];
 
 export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
-  onSelectProgram
+  onSelectProgram,
+  assignments = [],
+  preferencesMap,
+  leadershipOverrides,
+  initialMode = 'calendar',
+  focusedLecturerId = null,
+  onModeChange,
+  onSelectLecturer,
+  onOpenRundownForProgram,
+  onOpenHanjarForSubject,
+  onOpenComplianceAudit,
+  onOpenPrintTimetable,
+  onOpenWiFormForLecturer,
 }) => {
+  const [viewMode, setViewMode] = useState<'calendar' | 'wi-timetable'>(initialMode);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedQuarter, setSelectedQuarter] = useState<number | 'ALL'>('ALL');
   const [selectedMonth, setSelectedMonth] = useState<number | 'ALL'>('ALL');
   const [selectedMethod, setSelectedMethod] = useState<string>('ALL');
 
-  // Filter programs based on search term, quarter / month / method
+  useEffect(() => {
+    setViewMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (typeof focusedLecturerId === 'number' && focusedLecturerId > 0) {
+      setViewMode('wi-timetable');
+    }
+  }, [focusedLecturerId]);
+
+  const handleSwitchMode = (nextMode: 'calendar' | 'wi-timetable') => {
+    setViewMode(nextMode);
+    onModeChange?.(nextMode);
+  };
+
+  // Filter and chronologically sort programs based on active wave/date window
   const filteredPrograms = useMemo(() => {
+    const matchesMonthRange = (startIso: string, endIso: string, targetMonth: number) => {
+      const sm = parseInt(startIso.split('-')[1], 10);
+      const em = parseInt(endIso.split('-')[1], 10);
+      return targetMonth >= sm && targetMonth <= em;
+    };
+
+    const overlapsQuarterRange = (startIso: string, endIso: string, qStart: number, qEnd: number) => {
+      const sm = parseInt(startIso.split('-')[1], 10);
+      const em = parseInt(endIso.split('-')[1], 10);
+      return sm <= qEnd && em >= qStart;
+    };
+
+    const getSortKey = (prog: TrainingProgram): string => {
+      if (prog.waves && prog.waves.length > 0) {
+        if (selectedMonth !== 'ALL') {
+          const targetM = selectedMonth as number;
+          const matching = prog.waves
+            .filter(w => matchesMonthRange(w.startDate, w.endDate, targetM))
+            .map(w => w.startDate)
+            .sort();
+          if (matching.length > 0) return matching[0];
+        } else if (selectedQuarter !== 'ALL') {
+          const q = selectedQuarter as number;
+          const qStartMonth = (q - 1) * 3 + 1;
+          const qEndMonth = q * 3;
+          const matching = prog.waves
+            .filter(w => overlapsQuarterRange(w.startDate, w.endDate, qStartMonth, qEndMonth))
+            .map(w => w.startDate)
+            .sort();
+          if (matching.length > 0) return matching[0];
+        }
+        return [...prog.waves].map(w => w.startDate).sort()[0] || prog.startDate;
+      }
+      return prog.startDate;
+    };
+
     return TRAINING_PROGRAMS.filter(prog => {
       // Keyword search
       if (searchTerm.trim()) {
@@ -59,13 +139,11 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
 
       if (selectedMethod !== 'ALL' && prog.method !== selectedMethod) return false;
 
-      const startMonth = parseInt(prog.startDate.split('-')[1]);
-      const endMonth = parseInt(prog.endDate.split('-')[1]);
-
       if (selectedMonth !== 'ALL') {
         const targetM = selectedMonth as number;
-        // Check if target month falls within startMonth and endMonth
-        const activeInMonth = targetM >= startMonth && targetM <= endMonth;
+        const activeInMonth = prog.waves && prog.waves.length > 0
+          ? prog.waves.some(w => matchesMonthRange(w.startDate, w.endDate, targetM))
+          : matchesMonthRange(prog.startDate, prog.endDate, targetM);
         if (!activeInMonth) return false;
       }
 
@@ -73,17 +151,69 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
         const q = selectedQuarter as number;
         const qStartMonth = (q - 1) * 3 + 1;
         const qEndMonth = q * 3;
-        // Check overlap with quarter months
-        const overlapsQuarter = (startMonth <= qEndMonth) && (endMonth >= qStartMonth);
+        const overlapsQuarter = prog.waves && prog.waves.length > 0
+          ? prog.waves.some(w => overlapsQuarterRange(w.startDate, w.endDate, qStartMonth, qEndMonth))
+          : overlapsQuarterRange(prog.startDate, prog.endDate, qStartMonth, qEndMonth);
         if (!overlapsQuarter) return false;
       }
 
       return true;
-    });
+    }).sort((a, b) => getSortKey(a).localeCompare(getSortKey(b)) || a.id - b.id);
   }, [searchTerm, selectedQuarter, selectedMonth, selectedMethod]);
 
   return (
     <div className="space-y-6 pb-12">
+      {/* Top Mode Switcher: Kalender 43 Diklat vs Timetable per Widyaiswara */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200">
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('calendar')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              viewMode === 'calendar'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span>Kalender 43 Diklat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('wi-timetable')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              viewMode === 'wi-timetable'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+            <span>Timetable per Widyaiswara (65 WI)</span>
+          </button>
+        </div>
+        <span className="text-xs text-slate-500">
+          {viewMode === 'calendar'
+            ? 'Klik tab Timetable untuk melihat jadwal kronologis & penjelasan per masing-masing WI.'
+            : 'Menampilkan jadwal mengajar, jeda waktu, peran pimpinan & kepatuhan Permen PANRB 42/2021.'}
+        </span>
+      </div>
+
+      {viewMode === 'wi-timetable' ? (
+        <WiTimetableView
+          assignments={assignments}
+          preferencesMap={preferencesMap}
+          leadershipOverrides={leadershipOverrides}
+          initialLecturerId={focusedLecturerId}
+          onSelectLecturer={onSelectLecturer}
+          onSelectProgram={onSelectProgram}
+          onOpenRundownForProgram={onOpenRundownForProgram}
+          onOpenHanjarForSubject={onOpenHanjarForSubject}
+          onOpenComplianceAudit={onOpenComplianceAudit}
+          onOpenPrintTimetable={onOpenPrintTimetable}
+          onOpenWiFormForLecturer={onOpenWiFormForLecturer}
+        />
+      ) : (
+      <>
       {/* Header Bar */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -97,7 +227,7 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Rencana operasional penyelenggaraan 43 diklat sepanjang Januari hingga Desember 2027 (Klasikal, Blended, & Daring).
+              Rencana operasional penyelenggaraan 43 diklat sepanjang Januari hingga Desember 2027 (Klasikal, Blended, &amp; Daring). Mengacu Lampiran Surat Karopeg Setjen Kemhan tanggal 26 November 2026.
             </p>
           </div>
         </div>
@@ -192,8 +322,15 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
         {MONTHS_2027.map((m) => {
           const isSelected = selectedMonth === m.id;
           const monthCount = TRAINING_PROGRAMS.filter(p => {
-            const sm = parseInt(p.startDate.split('-')[1]);
-            const em = parseInt(p.endDate.split('-')[1]);
+            if (p.waves && p.waves.length > 0) {
+              return p.waves.some(w => {
+                const sm = parseInt(w.startDate.split('-')[1], 10);
+                const em = parseInt(w.endDate.split('-')[1], 10);
+                return m.id >= sm && m.id <= em;
+              });
+            }
+            const sm = parseInt(p.startDate.split('-')[1], 10);
+            const em = parseInt(p.endDate.split('-')[1], 10);
             return m.id >= sm && m.id <= em;
           }).length;
 
@@ -274,17 +411,23 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
                 <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-2 shrink-0 text-xs">
                   <div className="flex items-center gap-1 font-semibold text-slate-800">
                     <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                    <span>{prog.displayDate.split('|')[0]}</span>
+                    <span>
+                      {prog.waves && prog.waves.length > 0
+                        ? (prog.waves[0].name.startsWith('Tema')
+                          ? `${prog.waves.length} Tema Pelaksanaan`
+                          : `${prog.waves.length} Gelombang`)
+                        : prog.displayDate}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-3 text-slate-500 text-[11px]">
+                  <div className="flex items-center gap-3 text-slate-500 text-[11px] tabular-nums">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       {prog.durationLabel}
                     </span>
                     <span className="flex items-center gap-1 font-bold text-slate-900">
                       <Users className="w-3.5 h-3.5 text-slate-400" />
-                      {prog.capacity} Org
+                      {prog.capacityLabel || `${prog.capacity} Org`}
                     </span>
                   </div>
                 </div>
@@ -293,6 +436,8 @@ export const ScheduleCalendarView: React.FC<ScheduleCalendarViewProps> = ({
           })}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

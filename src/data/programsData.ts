@@ -1,3 +1,16 @@
+import {
+  PROGRAM_CURRICULUM_HIERARCHY,
+  type CurriculumMateriGroup,
+  type CurriculumSubMateri,
+  type ProgramCurriculumHierarchy
+} from './curriculumHierarchyData.ts';
+
+export type {
+  CurriculumMateriGroup,
+  CurriculumSubMateri,
+  ProgramCurriculumHierarchy
+};
+
 export interface WaveSchedule {
   wave: number;
   name: string;
@@ -15,11 +28,13 @@ export interface TrainingProgram {
   method: 'Klasikal' | 'Blended Learning' | 'Daring (PJJ)';
   durationDays: number;
   durationLabel: string;
+  totalJp?: number;
   startDate: string; // ISO date for sorting
   endDate: string;
   displayDate: string;
   waves?: WaveSchedule[];
   capacity: number;
+  capacityLabel?: string;
   boarding: 'Diasramakan' | 'Tidak Diasramakan' | 'Daring / Online (Zoom)';
   location: string;
   targetParticipants: {
@@ -44,9 +59,10 @@ export interface TrainingProgram {
     supporting: string[];
     others?: string[];
   };
+  curriculumTree?: CurriculumMateriGroup[];
 }
 
-export const TRAINING_PROGRAMS: TrainingProgram[] = [
+const RAW_TRAINING_PROGRAMS: Omit<TrainingProgram, 'totalJp' | 'curriculumTree'>[] = [
   {
     id: 1,
     code: "DIKLAT-01",
@@ -64,12 +80,12 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     location: "Kampus Puspimjemenhan Badiklat Kemhan, Salemba / Pondok Labu",
     targetParticipants: {
       tni: "Mayor s.d. Letkol",
-      pns: "Penata III/a s.d. Penata Tk. I III/d",
+      pns: "Penata III/c s.d. Pembina IV/a",
       rankTni: "Mayor - Letkol",
-      rankPns: "III/a - III/d",
-      minEducation: "TNI: Diklapa I/Setingkat | PNS: S1",
+      rankPns: "III/c - IV/a",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 55,
-      specialRequirements: ["Personel dari lingkungan Kemhan, TNI, Polri dan K/L"]
+      specialRequirements: ["Personel di lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Setelah mengikuti pelatihan ini, peserta mampu menerapkan kreativitas dan inovasi dalam pelaksanaan tugas melalui pengembangan gagasan kreatif menjadi solusi dan perilaku kerja inovatif.",
@@ -103,18 +119,18 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     category: "Kepemimpinan",
     method: "Klasikal",
     durationDays: 15,
-    durationLabel: "3 Gelombang @ 5 Hari",
+    durationLabel: "3 Tema @ 5 Hari",
     startDate: "2027-01-25",
     endDate: "2027-11-19",
-    displayDate: "Gel I (25-29 Jan), Gel II (23-27 Agt), Gel III (15-19 Nov 2027)",
+    displayDate: "Tema I (25-29 Jan), Tema II (23-27 Agt), Tema III (15-19 Nov 2027)",
     waves: [
       { wave: 1, name: "Tema Wawasan Kebangsaan", startDate: "2027-01-25", endDate: "2027-01-29", displayDate: "25 s.d. 29 Januari 2027" },
       { wave: 2, name: "Tema Geopolitik & Ketahanan Nasional", startDate: "2027-08-23", endDate: "2027-08-27", displayDate: "23 s.d. 27 Agustus 2027" },
       { wave: 3, name: "Tema Kepemimpinan", startDate: "2027-11-15", endDate: "2027-11-19", displayDate: "15 s.d. 19 November 2027" }
     ],
     capacity: 90,
-    boarding: "Diasramakan",
-    location: "Pusdiklat Badiklat Kemhan RI",
+    boarding: "Tidak Diasramakan",
+    location: "Puspimjemenhan Badiklat Kemhan RI",
     targetParticipants: {
       tni: "Kolonel / Kombes",
       pns: "Pembina IV/a atau setara",
@@ -175,12 +191,12 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     location: "Kampus Puspimjemenhan Salemba",
     targetParticipants: {
       tni: "Mayor s.d. Letkol",
-      pns: "Penata III/a s.d. Penata Tk. I III/d",
+      pns: "Penata III/c s.d. Pembina IV/a",
       rankTni: "Mayor - Letkol",
-      rankPns: "III/a - III/d",
-      minEducation: "TNI/Polri: Diklapa I/Setingkat | PNS: S1",
+      rankPns: "III/c - IV/a",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 55,
-      specialRequirements: ["Personel dari lingkungan Kemhan, TNI, Polri dan K/L"]
+      specialRequirements: ["Personel dari lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Menghasilkan SDM yang kompeten dalam menerapkan komunikasi efektif, profesional, etis, asertif, dan konstruktif dalam pelaksanaan tugas kedinasan.",
@@ -281,15 +297,16 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-02-04",
     displayDate: "1 s.d. 4 Februari 2027",
     capacity: 100,
+    capacityLabel: "Sesuai Kuota Zoom",
     boarding: "Daring / Online (Zoom)",
     location: "Virtual Learning Environment / Zoom Puspimjemenhan",
     targetParticipants: {
       tni: "Serda s.d. Mayor",
-      pns: "Pengatur Muda II/a s.d. Penata Tk. I III/d",
-      pppk: "Golongan VI s.d. X",
+      pns: "Pengatur Muda II/a s.d. Penata Muda Tk. I III/b",
+      pppk: "Golongan V s.d. X",
       rankTni: "Serda - Mayor",
-      rankPns: "II/a - III/d",
-      rankPppk: "VI - X",
+      rankPns: "II/a - III/b",
+      rankPppk: "V - X",
       minEducation: "SLTA / D3 / S1",
       maxAge: 55,
       specialRequirements: ["Memiliki akses laptop/kamera dan jaringan internet stabil untuk kelas Zoom"]
@@ -337,9 +354,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
       pns: "Penata Muda Tk. I III/b s.d. Penata III/c",
       rankTni: "Kapten - Mayor",
       rankPns: "III/b - III/c",
-      minEducation: "TNI: Diklapa I | PNS: S1",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 53,
-      specialRequirements: ["Diutamakan personel yang membidangi urusan kepegawaian/pers di Kemhan dan TNI"]
+      specialRequirements: ["Diutamakan personel yang membidangi urusan kepegawaian di lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Peserta mampu memahami dan menerapkan manajemen kepegawaian berbasis kompetensi secara efektif dan profesional.",
@@ -398,12 +415,15 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     location: "Kampus Puspimjemenhan Salemba",
     targetParticipants: {
       tni: "Mayor s.d. Kolonel",
-      pns: "Penata III/c s.d. Pembina Utama Muda IV/c",
+      pns: "Penata III/c s.d. Pembina IV/a",
       rankTni: "Mayor - Kolonel",
-      rankPns: "III/c - IV/c",
-      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1 / Alumni PKP",
+      rankPns: "III/c - IV/a",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1 / PKP",
       maxAge: 56,
-      specialRequirements: ["Tenaga pengajar / fasilitator yang diproyeksikan mengampu diklat PKP"]
+      specialRequirements: [
+        "Widyaiswara/Jabatan Fungsional lain paling rendah jenjang Ahli Muda",
+        "Pejabat Struktural paling rendah Jabatan Pengawas yang sudah mengikuti PKP, atau pegawai lain setara Jabatan Pengawas"
+      ]
     },
     objectives: {
       general: "Menyamakan pemahaman mengenai kurikulum, metode, evaluasi, dan mekanisme PKP agar tercipta standar pengajaran berkualitas seragam.",
@@ -442,8 +462,8 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-03-05",
     displayDate: "8 Februari s.d. 5 Maret 2027",
     capacity: 30,
-    boarding: "Diasramakan",
-    location: "Pusdiklat Badiklat Kemhan RI",
+    boarding: "Tidak Diasramakan",
+    location: "Puspimjemenhan Badiklat Kemhan RI",
     targetParticipants: {
       pns: "Minimal Penata Muda Tingkat I, Golongan III/b",
       rankPns: "III/b ke atas",
@@ -498,14 +518,14 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 90,
     durationLabel: "3 Bulan (2 Gelombang)",
-    startDate: "2027-02-15",
-    endDate: "2027-09-23",
-    displayDate: "Gel I: 15 Feb-25 Mei 2027 | Gel II: 1 Jul-23 Sep 2027",
+    startDate: "2027-01-19",
+    endDate: "2027-11-17",
+    displayDate: "Gel I: 19 Jan-23 Apr 2027 | Gel II: 26 Agt-17 Nov 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-02-15", endDate: "2027-05-25", displayDate: "15 Februari s.d. 25 Mei 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-07-01", endDate: "2027-09-23", displayDate: "1 Juli s.d. 23 September 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-01-19", endDate: "2027-04-23", displayDate: "19 Januari s.d. 23 April 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-08-26", endDate: "2027-11-17", displayDate: "26 Agustus s.d. 17 November 2027" }
     ],
-    capacity: 30,
+    capacity: 60,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Pondok Labu",
     targetParticipants: {
@@ -576,12 +596,12 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Blended Learning",
     durationDays: 90,
     durationLabel: "3 Bulan (2 Gelombang)",
-    startDate: "2027-02-15",
-    endDate: "2027-09-23",
-    displayDate: "Gel I: 15 Feb-25 Mei 2027 | Gel II: 1 Jul-23 Sep 2027",
+    startDate: "2027-04-01",
+    endDate: "2027-11-17",
+    displayDate: "Gel I: 1 Apr-29 Jun 2027 | Gel II: 26 Agt-17 Nov 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-02-15", endDate: "2027-05-25", displayDate: "15 Februari s.d. 25 Mei 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-07-01", endDate: "2027-09-23", displayDate: "1 Juli s.d. 23 September 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-04-01", endDate: "2027-06-29", displayDate: "1 April s.d. 29 Juni 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-08-26", endDate: "2027-11-17", displayDate: "26 Agustus s.d. 17 November 2027" }
     ],
     capacity: 60,
     boarding: "Diasramakan",
@@ -639,18 +659,18 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
   {
     id: 11,
     code: "DIKLAT-11",
-    name: "Kursus Kepemimpinan dan Manajemen Tingkat II",
+    name: "Kursus Kepemimpinan dan Manajemen Tingkat II (Susdasjemen Han)",
     shortDescription: "Pengembangan kapasitas kepemimpinan manajerial aparatur untuk penyiapan bahan rumusan kebijakan dan kesiapan menduduki jabatan Eselon IV/setingkat.",
     category: "Kepemimpinan",
     method: "Blended Learning",
     durationDays: 90,
     durationLabel: "3 Bulan (2 Gelombang)",
-    startDate: "2027-02-15",
-    endDate: "2027-09-23",
-    displayDate: "Gel I: 15 Feb-25 Mei 2027 | Gel II: 1 Jul-23 Sep 2027",
+    startDate: "2027-01-19",
+    endDate: "2027-12-03",
+    displayDate: "Gel I: 19 Jan-23 Apr 2027 | Gel II: 13 Sep-3 Des 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-02-15", endDate: "2027-05-25", displayDate: "15 Februari s.d. 25 Mei 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-07-01", endDate: "2027-09-23", displayDate: "1 Juli s.d. 23 September 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-01-19", endDate: "2027-04-23", displayDate: "19 Januari s.d. 23 April 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-09-13", endDate: "2027-12-03", displayDate: "13 September s.d. 3 Desember 2027" }
     ],
     capacity: 60,
     boarding: "Diasramakan",
@@ -660,8 +680,8 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
       pns: "Penata Muda Tk. I III/b s.d. Penata III/c",
       rankTni: "Kapten - Mayor",
       rankPns: "III/b - III/c",
-      minEducation: "TNI: Selapa I/Setingkat | PNS: S1",
-      maxAge: 45,
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
+      maxAge: 50,
       specialRequirements: ["Potensial untuk menduduki jabatan Eselon IV/setingkat di Kemhan/TNI"]
     },
     objectives: {
@@ -719,9 +739,12 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
       pns: "Penata III/c s.d. Pembina Utama Muda IV/c",
       rankTni: "Mayor - Kolonel",
       rankPns: "III/c - IV/c",
-      minEducation: "TNI: Diklapa III | PNS: S2/Alumni PKA",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S2/PKA",
       maxAge: 56,
-      specialRequirements: ["Pejabat Struktural min administrator/JF Ahli Madya yang sudah lulus PKA"]
+      specialRequirements: [
+        "Pejabat Struktural minimal Administrator dan sudah PKA; Widyaiswara minimal Ahli Muda; Pejabat Fungsional lain minimal Ahli Madya; atau pegawai lain setara Jabatan Administrator",
+        "Diutamakan personel yang menduduki Jabatan Widyaiswara di lingkungan Kemhan"
+      ]
     },
     objectives: {
       general: "Menyamakan pemahaman mengenai kurikulum, metode, serta mekanisme PKA agar pelatihan administrator menghasilkan inovasi kepemimpinan prima.",
@@ -760,14 +783,14 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-03-05",
     displayDate: "22 Februari s.d. 5 Maret 2027",
     capacity: 30,
-    boarding: "Daring / Online (Zoom)",
-    location: "LMS Badiklat Kemhan / Virtual Zoom",
+    boarding: "Tidak Diasramakan",
+    location: "Puspimjemenhan Kemhan / LMS Badiklat",
     targetParticipants: {
       tni: "Kapten s.d. Kolonel",
       pns: "Penata Muda Tk. I III/b s.d. Pembina Tk. I IV/b",
       rankTni: "Kapten - Kolonel",
       rankPns: "III/b - IV/b",
-      minEducation: "TNI: Diklapa I | PNS: S1",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 56,
       specialRequirements: ["Widyaiswara atau fasilitator internal BPSDM Pertahanan"]
     },
@@ -812,13 +835,13 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     boarding: "Tidak Diasramakan",
     location: "Kampus Salemba Kemhan RI",
     targetParticipants: {
-      tni: "Kapten s.d. Mayor",
-      pns: "Penata III/a s.d. Penata Tk. I III/d",
-      rankTni: "Kapten - Mayor",
-      rankPns: "III/a - III/d",
-      minEducation: "TNI/Polri: Diklapa I | PNS: S1",
+      tni: "Mayor s.d. Letkol",
+      pns: "Penata III/c s.d. Pembina IV/a",
+      rankTni: "Mayor - Letkol",
+      rankPns: "III/c - IV/a",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 55,
-      specialRequirements: ["Personel dari lingkungan Kemhan, TNI, Polri, dan K/L"]
+      specialRequirements: ["Personel dari lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Peserta mampu memahami dan menerapkan strategi manajemen perubahan secara efektif guna mendorong kinerja dan inovasi organisasi.",
@@ -853,10 +876,10 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     category: "Kepemimpinan",
     method: "Blended Learning",
     durationDays: 90,
-    durationLabel: "3 Bulan (Tahap Daring & Tatap Muka)",
-    startDate: "2027-03-31",
-    endDate: "2027-07-30",
-    displayDate: "31 Maret s.d. 30 Juli 2027",
+    durationLabel: "3 Bulan",
+    startDate: "2027-05-11",
+    endDate: "2027-09-03",
+    displayDate: "11 Mei s.d. 3 September 2027",
     capacity: 20,
     boarding: "Diasramakan",
     location: "Badiklat Kemhan Pondok Labu",
@@ -903,14 +926,14 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     durationDays: 60,
     durationLabel: "2 Bulan (2 Gelombang)",
     startDate: "2027-04-05",
-    endDate: "2027-08-20",
-    displayDate: "Gel I: 5 Apr-4 Jun 2027 | Gel II: 28 Jun-20 Agt 2027",
+    endDate: "2027-09-15",
+    displayDate: "Gel I: 5 Apr-4 Jun 2027 | Gel II: 21 Jul-15 Sep 2027",
     waves: [
       { wave: 1, name: "Gelombang I", startDate: "2027-04-05", endDate: "2027-06-04", displayDate: "5 April s.d. 4 Juni 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-06-28", endDate: "2027-08-20", displayDate: "28 Juni s.d. 20 Agustus 2027" }
+      { wave: 2, name: "Gelombang II", startDate: "2027-07-21", endDate: "2027-09-15", displayDate: "21 Juli s.d. 15 September 2027" }
     ],
     capacity: 50,
-    boarding: "Tidak Diasramakan",
+    boarding: "Diasramakan",
     location: "Laboratorium Cyber Security Badiklat Kemhan Salemba",
     targetParticipants: {
       tni: "Minimal Bintara",
@@ -953,21 +976,21 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     shortDescription: "Program wajib bagi PNS Golongan II yang akan naik pangkat ke Golongan III untuk meningkatkan kompetensi manajerial, pelayanan publik, dan kepemimpinan.",
     category: "Fungsional",
     method: "Blended Learning",
-    durationDays: 60,
-    durationLabel: "2 Bulan (2 Gelombang)",
+    durationDays: 30,
+    durationLabel: "1 Bulan (2 Gelombang)",
     startDate: "2027-04-05",
-    endDate: "2027-08-20",
-    displayDate: "Gel I: 5 Apr-4 Jun 2027 | Gel II: 28 Jun-20 Agt 2027",
+    endDate: "2027-08-25",
+    displayDate: "Gel I: 5-30 Apr 2027 | Gel II: 28 Jul-25 Agt 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-04-05", endDate: "2027-06-04", displayDate: "5 April s.d. 4 Juni 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-06-28", endDate: "2027-08-20", displayDate: "28 Juni s.d. 20 Agustus 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-04-05", endDate: "2027-04-30", displayDate: "5 s.d. 30 April 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-07-28", endDate: "2027-08-25", displayDate: "28 Juli s.d. 25 Agustus 2027" }
     ],
     capacity: 60,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Pondok Labu",
     targetParticipants: {
-      pns: "Pengatur II/c Penyesuaian Ijazah s.d. Pengatur Tk. I II/d",
-      rankPns: "II/c - II/d",
+      pns: "Pengatur II/c penyesuaian ijazah s.d. Penata Muda III/a",
+      rankPns: "II/c - III/a",
       minEducation: "Minimal SLTA / Penyesuaian Ijazah S1",
       maxAge: 53,
       specialRequirements: ["Telah dinyatakan lulus Ujian Dinas Tk. I atau Ujian Penyesuaian Kenaikan Pangkat (UPKP)"]
@@ -1005,22 +1028,22 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Blended Learning",
     durationDays: 30,
     durationLabel: "1 Bulan (2 Gelombang)",
-    startDate: "2027-04-05",
-    endDate: "2027-08-13",
-    displayDate: "Gel I: 5-30 Apr 2027 | Gel II: 19 Jul-13 Agt 2027",
+    startDate: "2027-01-26",
+    endDate: "2027-11-30",
+    displayDate: "Gel I: 26 Jan-23 Feb 2027 | Gel II: 3-30 Nov 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-04-05", endDate: "2027-04-30", displayDate: "5 s.d. 30 April 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-07-19", endDate: "2027-08-13", displayDate: "19 Juli s.d. 13 Agustus 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-01-26", endDate: "2027-02-23", displayDate: "26 Januari s.d. 23 Februari 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-11-03", endDate: "2027-11-30", displayDate: "3 s.d. 30 November 2027" }
     ],
     capacity: 60,
     boarding: "Diasramakan",
     location: "Badiklat Kemhan Salemba",
     targetParticipants: {
       tni: "Minimal Bintara",
-      pns: "Minimal Pengatur II/c",
+      pns: "Minimal Pengatur Muda II/a",
       pppk: "Minimal Golongan V",
       rankTni: "Bintara - Pama",
-      rankPns: "II/c ke atas",
+      rankPns: "II/a ke atas",
       rankPppk: "Golongan V ke atas",
       minEducation: "Minimal SLTA/Sederajat",
       maxAge: 45,
@@ -1056,20 +1079,20 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     shortDescription: "Peningkatan keterampilan tenaga kerja kesehatan dalam pengendalian potensi bahaya, manajemen risiko ergonomi, B3, dan tanggap darurat di RS Kemhan/TNI.",
     category: "Kesehatan",
     method: "Klasikal",
-    durationDays: 14,
-    durationLabel: "14 Hari",
+    durationDays: 10,
+    durationLabel: "10 Hari",
     startDate: "2027-04-26",
     endDate: "2027-05-07",
     displayDate: "26 April s.d. 7 Mei 2027",
     capacity: 25,
-    boarding: "Diasramakan",
+    boarding: "Tidak Diasramakan",
     location: "RSPAD Gatot Soebroto / Fasilitas Diklat Kemhan",
     targetParticipants: {
-      tni: "Bintara s.d. Pama",
+      tni: "Serda s.d. Pama",
       pns: "Pengatur II/c s.d. Penata III/c",
-      rankTni: "Bintara - Pama",
+      rankTni: "Serda - Pama",
       rankPns: "II/c - III/c",
-      minEducation: "D3/S1 di bidang Kesehatan / K3",
+      minEducation: "D3/Sederajat di bidang Kesehatan",
       maxAge: 45,
       specialRequirements: ["Bertugas di Rumah Sakit atau Lembaga Pelayanan Medis Kemhan/TNI"]
     },
@@ -1107,12 +1130,12 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Blended Learning",
     durationDays: 120,
     durationLabel: "4 Bulan (2 Gelombang)",
-    startDate: "2027-04-26",
-    endDate: "2027-12-03",
-    displayDate: "Gel I: 26 Apr-27 Agt 2027 | Gel II: 9 Agt-3 Des 2027",
+    startDate: "2027-06-03",
+    endDate: "2027-11-26",
+    displayDate: "Gel I: 3 Jun-24 Sep 2027 | Gel II: 5 Agt-26 Nov 2027",
     waves: [
-      { wave: 1, name: "Gelombang I", startDate: "2027-04-26", endDate: "2027-08-27", displayDate: "26 April s.d. 27 Agustus 2027" },
-      { wave: 2, name: "Gelombang II", startDate: "2027-08-09", endDate: "2027-12-03", displayDate: "9 Agustus s.d. 3 Desember 2027" }
+      { wave: 1, name: "Gelombang I", startDate: "2027-06-03", endDate: "2027-09-24", displayDate: "3 Juni s.d. 24 September 2027" },
+      { wave: 2, name: "Gelombang II", startDate: "2027-08-05", endDate: "2027-11-26", displayDate: "5 Agustus s.d. 26 November 2027" }
     ],
     capacity: 80,
     boarding: "Diasramakan",
@@ -1163,13 +1186,13 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     boarding: "Tidak Diasramakan",
     location: "Puspimjemenhan Salemba",
     targetParticipants: {
-      tni: "Kapten s.d. Mayor",
-      pns: "Penata III/a s.d. Penata Tk. I III/d",
-      rankTni: "Kapten - Mayor",
-      rankPns: "III/a - III/d",
-      minEducation: "TNI: Diklapa I | PNS: S1",
+      tni: "Mayor s.d. Letkol",
+      pns: "Penata III/c s.d. Pembina IV/a",
+      rankTni: "Mayor - Letkol",
+      rankPns: "III/c - IV/a",
+      minEducation: "TNI: Diklapa II/Setingkat | PNS: S1",
       maxAge: 55,
-      specialRequirements: ["Personel dari lingkungan Kemhan dan TNI"]
+      specialRequirements: ["Personel TNI dan PNS di lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Peserta mampu merancang, memantau, dan mengevaluasi manajemen kinerja berbasis data objektif di unit kerja.",
@@ -1305,15 +1328,16 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-06-25",
     displayDate: "22 s.d. 25 Juni 2027",
     capacity: 100,
+    capacityLabel: "Sesuai Kuota Zoom",
     boarding: "Daring / Online (Zoom)",
     location: "Virtual Classroom Puspimjemenhan",
     targetParticipants: {
       tni: "Serda s.d. Mayor",
       pns: "Pengatur Muda II/a s.d. Penata Tk. I III/d",
-      pppk: "Golongan VI s.d. X",
+      pppk: "Golongan V s.d. X",
       rankTni: "Serda - Mayor",
       rankPns: "II/a - III/d",
-      rankPppk: "VI - X",
+      rankPppk: "V - X",
       minEducation: "SLTA / D3 / S1",
       maxAge: 55,
       specialRequirements: ["Personel TNI dan ASN Kemhan dengan fasilitas video conference memadai"]
@@ -1359,8 +1383,10 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     targetParticipants: {
       tni: "Minimal Serda",
       pns: "Minimal Pengatur II/c",
+      pppk: "Minimal Golongan VII",
       rankTni: "Serda - Pamen",
       rankPns: "II/c ke atas",
+      rankPppk: "VII ke atas",
       minEducation: "Minimal D3",
       maxAge: 50,
       specialRequirements: ["Pemangku jabatan fungsional Statistisi atau staf yang membidangi data/perencanaan di Kemhan/TNI"]
@@ -1398,8 +1424,8 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     shortDescription: "Pelatihan perlindungan jaringan, kriptografi data, hardening sistem operasi Windows/Linux, serta tanggap penanganan insiden siber.",
     category: "Teknis & Siber",
     method: "Klasikal",
-    durationDays: 14,
-    durationLabel: "14 Hari",
+    durationDays: 10,
+    durationLabel: "10 Hari",
     startDate: "2027-07-19",
     endDate: "2027-07-30",
     displayDate: "19 s.d. 30 Juli 2027",
@@ -1447,9 +1473,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Blended Learning",
     durationDays: 60,
     durationLabel: "2 Bulan",
-    startDate: "2027-08-04",
-    endDate: "2027-09-28",
-    displayDate: "4 Agustus s.d. 28 September 2027",
+    startDate: "2027-08-05",
+    endDate: "2027-09-30",
+    displayDate: "5 Agustus s.d. 30 September 2027",
     capacity: 30,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Pondok Labu",
@@ -1496,9 +1522,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 14,
     durationLabel: "14 Hari",
-    startDate: "2027-08-10",
+    startDate: "2027-08-13",
     endDate: "2027-08-27",
-    displayDate: "10 s.d. 27 Agustus 2027",
+    displayDate: "13 s.d. 27 Agustus 2027",
     capacity: 25,
     boarding: "Diasramakan",
     location: "Fasilitas Simulasi Kesehatan Badiklat Kemhan",
@@ -1604,7 +1630,7 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     location: "Puspimjemenhan Salemba",
     targetParticipants: {
       tni: "Mayor s.d. Kolonel",
-      pns: "Penata III/b s.d. Pembina Tk. I IV/a",
+      pns: "Penata Muda Tk. I III/b s.d. Pembina IV/a",
       rankTni: "Mayor - Kolonel",
       rankPns: "III/b - IV/a",
       minEducation: "TNI: Diklapa/Setingkat | PNS: S1",
@@ -1644,16 +1670,16 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     durationDays: 90,
     durationLabel: "3 Bulan",
     startDate: "2027-09-08",
-    endDate: "2027-11-03",
-    displayDate: "8 September s.d. 3 November 2027",
+    endDate: "2027-11-30",
+    displayDate: "8 September s.d. 30 November 2027",
     capacity: 30,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Pondok Labu",
     targetParticipants: {
       tni: "Letda s.d. Kapten",
-      pns: "Penata Muda III/a s.d. Penata III/c",
+      pns: "Penata Muda III/a s.d. Penata Muda Tk. I III/b",
       rankTni: "Letda - Kapten",
-      rankPns: "III/a - III/c",
+      rankPns: "III/a - III/b",
       minEducation: "TNI: Kursus Dasar Kecabangan | PNS: S1",
       maxAge: 40,
       specialRequirements: ["Personel staf umum administrasi keuangan/keuangan satuan kerja Kemhan dan TNI"]
@@ -1693,9 +1719,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 90,
     durationLabel: "3 Bulan",
-    startDate: "2027-09-08",
-    endDate: "2027-11-03",
-    displayDate: "8 September s.d. 3 November 2027",
+    startDate: "2027-01-19",
+    endDate: "2027-04-23",
+    displayDate: "19 Januari s.d. 23 April 2027",
     capacity: 30,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Pondok Labu",
@@ -1843,15 +1869,16 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-10-07",
     displayDate: "4 s.d. 7 Oktober 2027",
     capacity: 100,
+    capacityLabel: "Sesuai Kuota Zoom",
     boarding: "Daring / Online (Zoom)",
     location: "Zoom Virtual Badiklat Kemhan",
     targetParticipants: {
       tni: "Serda s.d. Mayor",
       pns: "Pengatur Muda II/a s.d. Penata Tk. I III/d",
-      pppk: "Golongan VI s.d. X",
+      pppk: "Golongan V s.d. X",
       rankTni: "Serda - Mayor",
       rankPns: "II/a - III/d",
-      rankPppk: "VI - X",
+      rankPppk: "V - X",
       minEducation: "SLTA / D3 / S1",
       maxAge: 55,
       specialRequirements: ["Personel TNI dan ASN Kemhan dengan perangkat laptop berkamera"]
@@ -1886,13 +1913,13 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     shortDescription: "Pelatihan pembentukan jabatan fungsional assessor: metode assessment center, teknik observasi, wawancara kompetensi, LGD, dan pelaporan.",
     category: "Fungsional",
     method: "Klasikal",
-    durationDays: 60,
-    durationLabel: "2 Bulan",
-    startDate: "2027-10-11",
-    endDate: "2027-12-03",
-    displayDate: "11 Oktober s.d. 3 Desember 2027",
+    durationDays: 45,
+    durationLabel: "1,5 Bulan",
+    startDate: "2027-06-14",
+    endDate: "2027-07-23",
+    displayDate: "14 Juni s.d. 23 Juli 2027",
     capacity: 25,
-    boarding: "Tidak Diasramakan",
+    boarding: "Diasramakan",
     location: "Assessment Center Badiklat Kemhan Salemba",
     targetParticipants: {
       pns: "Minimal Penata Muda III/a",
@@ -1934,9 +1961,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 60,
     durationLabel: "2 Bulan",
-    startDate: "2027-10-11",
-    endDate: "2027-12-03",
-    displayDate: "11 Oktober s.d. 3 Desember 2027",
+    startDate: "2027-06-14",
+    endDate: "2027-08-06",
+    displayDate: "14 Juni s.d. 6 Agustus 2027",
     capacity: 25,
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Salemba / Pondok Labu",
@@ -1981,7 +2008,7 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     category: "Manajemen",
     method: "Klasikal",
     durationDays: 45,
-    durationLabel: "1.5 Bulan",
+    durationLabel: "1,5 Bulan",
     startDate: "2027-10-25",
     endDate: "2027-12-03",
     displayDate: "25 Oktober s.d. 3 Desember 2027",
@@ -2028,8 +2055,8 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     shortDescription: "Pelatihan pengangkatan jabatan fungsional arsiparis: arsip dinamis, arsip statis, arsip vital/terjaga, alih media digital, dan sistem kearsipan militer.",
     category: "Fungsional",
     method: "Klasikal",
-    durationDays: 60,
-    durationLabel: "2 Bulan",
+    durationDays: 45,
+    durationLabel: "1,5 Bulan",
     startDate: "2027-10-25",
     endDate: "2027-12-03",
     displayDate: "25 Oktober s.d. 3 Desember 2027",
@@ -2037,13 +2064,17 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     boarding: "Diasramakan",
     location: "Pusdiklat Badiklat Kemhan Salemba",
     targetParticipants: {
-      tni: "Kolonel",
-      pns: "Pembina IV/a s.d. Pembina Tingkat I IV/b",
-      rankTni: "Kolonel",
-      rankPns: "IV/a - IV/b",
-      minEducation: "TNI: Sesko TNI/Angkatan | PNS: S1",
+      tni: "Minimal Letda (setara Gol. III/a)",
+      pns: "Minimal Penata Muda III/a",
+      rankTni: "Perwira (setara III/a ke atas)",
+      rankPns: "III/a ke atas",
+      minEducation: "Minimal D4 / S1 (non kearsipan)",
       maxAge: 53,
-      specialRequirements: ["Personel yang akan diangkat dalam Jabatan Fungsional Arsiparis Tingkat Ahli"]
+      specialRequirements: [
+        "Personel TNI dan PNS di lingkungan Kemhan dan TNI",
+        "Ijazah minimal D4/S-1 (non kearsipan) yang telah diakui instansi berwenang di bidang kepegawaian",
+        "SK pangkat terakhir paling rendah Penata Muda Golongan Ruang III/a"
+      ]
     },
     objectives: {
       general: "Membekali peserta kemampuan profesional dalam pengelolaan arsip dinamis, statis, dan elektronik di lingkungan Kemhan dan TNI.",
@@ -2079,20 +2110,20 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 5,
     durationLabel: "5 Hari",
-    startDate: "2027-11-01",
-    endDate: "2027-11-05",
-    displayDate: "1 s.d. 5 November 2027",
+    startDate: "2027-10-04",
+    endDate: "2027-10-08",
+    displayDate: "4 s.d. 8 Oktober 2027",
     capacity: 30,
     boarding: "Tidak Diasramakan",
     location: "Puspimjemenhan Salemba",
     targetParticipants: {
       tni: "Kapten s.d. Mayor",
-      pns: "Penata III/a s.d. Penata Tk. I III/d",
+      pns: "Penata Muda III/a s.d. Penata Tk. I III/d",
       rankTni: "Kapten - Mayor",
       rankPns: "III/a - III/d",
-      minEducation: "TNI: Diklapa I | PNS: S1",
+      minEducation: "TNI: Diklapa I/Setingkat | PNS: S1",
       maxAge: 55,
-      specialRequirements: ["Diarahkan untuk menduduki Jabatan Eselon II / Pimpinan unit kerja masa depan"]
+      specialRequirements: ["Personel TNI dan PNS di lingkungan Kemhan dan TNI"]
     },
     objectives: {
       general: "Menghasilkan aparatur yang memiliki kompetensi sistematis dalam mengidentifikasi, mengukur, dan memitigasi risiko kedinasan.",
@@ -2127,9 +2158,9 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     method: "Klasikal",
     durationDays: 14,
     durationLabel: "14 Hari",
-    startDate: "2027-11-08",
-    endDate: "2027-11-25",
-    displayDate: "8 s.d. 25 November 2027",
+    startDate: "2027-11-09",
+    endDate: "2027-11-26",
+    displayDate: "9 s.d. 26 November 2027",
     capacity: 25,
     boarding: "Diasramakan",
     location: "Lab Komputer Badiklat Kemhan Pondok Labu",
@@ -2170,8 +2201,8 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
   {
     id: 42,
     code: "DIKLAT-42",
-    name: "Pelatihan Jarak Jauh Digital Innovation and ASN Core Values for Modern Defense Governance",
-    shortDescription: "Pelatihan online akselerasi inovasi birokrasi pertahanan: transformasi digital, AI governance, serta internalisasi nilai BerAKHLAK.",
+    name: "Pelatihan Jarak Jauh Tata Naskah",
+    shortDescription: "Pelatihan jarak jauh (Zoom) bidang tata naskah sesuai Lampiran Surat Karopeg Setjen Kemhan tanggal 26 November 2026 (sebelumnya berjudul PJJ Digital Innovation and ASN Core Values for Modern Defense Governance pada Katalog TA 2027). Lima kode materi katalog (42_01–42_05) dipertahankan sementara menunggu pemutakhiran silabus resmi.",
     category: "Manajemen",
     method: "Daring (PJJ)",
     durationDays: 4,
@@ -2180,15 +2211,16 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     endDate: "2027-11-11",
     displayDate: "8 s.d. 11 November 2027",
     capacity: 100,
+    capacityLabel: "Sesuai Kuota Zoom",
     boarding: "Daring / Online (Zoom)",
     location: "Virtual Zoom Class Puspimjemenhan",
     targetParticipants: {
       tni: "Serda s.d. Mayor",
       pns: "Pengatur Muda II/a s.d. Penata Tk. I III/d",
-      pppk: "Golongan VI s.d. X",
+      pppk: "Minimal Golongan V",
       rankTni: "Serda - Mayor",
       rankPns: "II/a - III/d",
-      rankPppk: "VI - X",
+      rankPppk: "V ke atas",
       minEducation: "SLTA / D3 / S1",
       maxAge: 55,
       specialRequirements: ["Personel TNI, PNS, dan PPPK Kemhan"]
@@ -2265,3 +2297,534 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
     }
   }
 ];
+
+function extractLegacySubjectCode(raw?: string): string | null {
+  if (!raw) return null;
+  const m = raw.trim().toLowerCase().match(/^(\d{2}_\d{2})\b/);
+  return m ? m[1] : null;
+}
+
+function normalizeLegacyCodeList(entry?: string | string[]): string[] {
+  if (!entry) return [];
+  const arr = Array.isArray(entry) ? entry : [entry];
+  return arr.map(extractLegacySubjectCode).filter((c): c is string => Boolean(c));
+}
+
+function stripCodeAndBracket(s: string): string {
+  return s
+    .trim()
+    .replace(/^\d{2}_\d{2}(?:\s*[-–—:]\s*|\s+|$)/, '')
+    .replace(/^(?:\[[^\]]+\]\s*)+/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\.+$/, '')
+    .trim()
+    .toLowerCase();
+}
+
+function stripWorkshopParen(s: string): string {
+  return s
+    .replace(/\s*\((?:pkp|pka|latsar cpns|workshop pkp|workshop pka)\)\s*$/i, '')
+    .trim();
+}
+
+function splitJpAcrossLeaves(totalJp: number, count: number): number[] {
+  if (count <= 0) return [];
+  if (count === 1) return [totalJp];
+  if (totalJp >= count) {
+    const base = Math.floor(totalJp / count);
+    const rem = totalJp % count;
+    return Array.from({ length: count }, (_, i) => (i < rem ? base + 1 : base));
+  }
+  const unit = Math.max(0.5, Math.round((totalJp / count) * 10) / 10);
+  const arr = Array.from({ length: count }, () => unit);
+  const sumBeforeLast = arr.slice(0, -1).reduce((s, v) => s + v, 0);
+  arr[count - 1] = Math.max(0.5, Math.round((totalJp - sumBeforeLast) * 10) / 10);
+  return arr;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+export interface CanonicalLeafInfo {
+  programId: number;
+  code: string;
+  subject: string;
+  jp: number;
+  materiTitle: string;
+  groupType: CurriculumMateriGroup['groupType'];
+  subMateriTitle: string;
+  leafTitle: string;
+  isSubSub: boolean;
+  legacyCodes: string[];
+}
+
+export const LEGACY_SUBJECT_TEXT_BY_CODE: Record<string, string> = {};
+for (const prog of RAW_TRAINING_PROGRAMS) {
+  const legacyAll = [
+    ...(prog.curriculum.basic || []),
+    ...(prog.curriculum.core || []),
+    ...(prog.curriculum.supporting || []),
+    ...(prog.curriculum.others || [])
+  ];
+  for (const s of legacyAll) {
+    const code = extractLegacySubjectCode(s);
+    if (code && !LEGACY_SUBJECT_TEXT_BY_CODE[code]) {
+      LEGACY_SUBJECT_TEXT_BY_CODE[code] = s.trim();
+    }
+  }
+}
+
+export const CANONICAL_LEAF_BY_KEY = new Map<string, CanonicalLeafInfo>();
+export const CANONICAL_LEAF_BY_CODE = new Map<string, CanonicalLeafInfo>();
+export const CANONICAL_SUBJECTS_BY_PROGRAM = new Map<number, string[]>();
+export const LEGACY_CODE_TO_CANONICAL_SUBJECTS: Record<string, string[]> = {};
+
+const BUCKET_ORDER: CurriculumMateriGroup['groupType'][] = ['Dasar', 'Inti', 'Pendukung', 'Lain-Lain'];
+
+let _deepProgramsCount = 0;
+let _flatProgramsCount = 0;
+let _totalSubjects = 0;
+let _firstCode = '';
+let _lastCode = '';
+
+export const TRAINING_PROGRAMS: TrainingProgram[] = RAW_TRAINING_PROGRAMS.map((prog) => {
+  const hierarchy = PROGRAM_CURRICULUM_HIERARCHY[prog.id];
+  const fallbackSubCount =
+    (prog.curriculum.basic?.length || 0) +
+    (prog.curriculum.core?.length || 0) +
+    (prog.curriculum.supporting?.length || 0) +
+    (prog.curriculum.others?.length || 0);
+  const totalJp = hierarchy?.totalJp || Math.max(24, prog.durationDays * 8, fallbackSubCount * 6);
+  const curriculumTree: CurriculumMateriGroup[] = hierarchy?.groups || [];
+
+  const basic: string[] = [];
+  const core: string[] = [];
+  const supporting: string[] = [];
+  const progSubjects: string[] = [];
+  let seq = 1;
+  let hasDeep = false;
+
+  if (curriculumTree.length > 0) {
+    const orderedGroups: CurriculumMateriGroup[] = [];
+    for (const bucket of BUCKET_ORDER) {
+      for (const grp of curriculumTree) {
+        if (grp.groupType === bucket) orderedGroups.push(grp);
+      }
+    }
+    const isSingleFlatIntiProgram =
+      curriculumTree.length === 1 && curriculumTree[0].groupType === 'Inti';
+
+    for (const grp of orderedGroups) {
+      for (const sm of grp.subMateris) {
+        const hasSubSub = Array.isArray(sm.subSubMateris) && sm.subSubMateris.length > 0;
+        if (hasSubSub) hasDeep = true;
+        const leaves = hasSubSub ? sm.subSubMateris : [sm.title];
+        const jpSplits = splitJpAcrossLeaves(sm.jp, leaves.length);
+
+        leaves.forEach((leafTitle, ssIdx) => {
+          const cleanLeaf = leafTitle.trim();
+          const code = `${pad2(prog.id)}_${pad2(seq++)}`;
+          let subject: string;
+          if (isSingleFlatIntiProgram && !hasSubSub) {
+            subject = `${code} - ${cleanLeaf}`;
+          } else {
+            let bracket: string;
+            if (grp.groupType === 'Lain-Lain') {
+              bracket = 'Lain-Lain';
+            } else if (hasSubSub) {
+              bracket = sm.title.replace(/^SBS\.\s*/i, 'SBS ').trim();
+            } else {
+              bracket = grp.materiTitle.replace(/^Materi\s+/i, '').replace(/"/g, '').trim();
+            }
+            subject = `${code} - [${bracket}] ${cleanLeaf}`;
+          }
+
+          let legacyCodes: string[] = [];
+          if (hasSubSub && sm.subSubLinkedCodes && sm.subSubLinkedCodes.length > 0) {
+            legacyCodes = normalizeLegacyCodeList(sm.subSubLinkedCodes[ssIdx]);
+          } else {
+            const multi = normalizeLegacyCodeList(sm.linkedSubjectCodes);
+            legacyCodes = multi.length > 0 ? multi : normalizeLegacyCodeList(sm.linkedSubjectCode);
+          }
+
+          const info: CanonicalLeafInfo = {
+            programId: prog.id,
+            code,
+            subject,
+            jp: jpSplits[ssIdx] ?? 1,
+            materiTitle: grp.materiTitle,
+            groupType: grp.groupType,
+            subMateriTitle: sm.title,
+            leafTitle: cleanLeaf,
+            isSubSub: hasSubSub,
+            legacyCodes
+          };
+
+          CANONICAL_LEAF_BY_KEY.set(`${sm.id}::${ssIdx}`, info);
+          CANONICAL_LEAF_BY_CODE.set(code, info);
+          progSubjects.push(subject);
+
+          for (const lc of legacyCodes) {
+            if (!LEGACY_CODE_TO_CANONICAL_SUBJECTS[lc]) {
+              LEGACY_CODE_TO_CANONICAL_SUBJECTS[lc] = [];
+            }
+            if (!LEGACY_CODE_TO_CANONICAL_SUBJECTS[lc].includes(subject)) {
+              LEGACY_CODE_TO_CANONICAL_SUBJECTS[lc].push(subject);
+            }
+          }
+
+          if (grp.groupType === 'Dasar') basic.push(subject);
+          else if (grp.groupType === 'Inti') core.push(subject);
+          else supporting.push(subject);
+
+          if (!_firstCode) _firstCode = code;
+          _lastCode = code;
+          _totalSubjects++;
+        });
+      }
+    }
+  } else {
+    basic.push(...(prog.curriculum.basic || []));
+    core.push(...(prog.curriculum.core || []));
+    supporting.push(...(prog.curriculum.supporting || []));
+    progSubjects.push(...basic, ...core, ...supporting);
+  }
+
+  if (hasDeep) _deepProgramsCount++;
+  else _flatProgramsCount++;
+
+  CANONICAL_SUBJECTS_BY_PROGRAM.set(prog.id, progSubjects);
+
+  return {
+    ...prog,
+    curriculum: {
+      basic,
+      core,
+      supporting
+    },
+    totalJp,
+    curriculumTree
+  };
+});
+
+const CANONICAL_STRIPPED_BY_PROGRAM = new Map<number, Set<string>>();
+const CANONICAL_STRIPPED_GLOBAL = new Set<string>();
+for (const info of CANONICAL_LEAF_BY_CODE.values()) {
+  const st = stripCodeAndBracket(info.subject);
+  const stClean = stripWorkshopParen(st);
+  let progSet = CANONICAL_STRIPPED_BY_PROGRAM.get(info.programId);
+  if (!progSet) {
+    progSet = new Set<string>();
+    CANONICAL_STRIPPED_BY_PROGRAM.set(info.programId, progSet);
+  }
+  if (st) {
+    progSet.add(st);
+    CANONICAL_STRIPPED_GLOBAL.add(st);
+  }
+  if (stClean) {
+    progSet.add(stClean);
+    CANONICAL_STRIPPED_GLOBAL.add(stClean);
+  }
+}
+
+const LEGACY_STRIPPED_TO_CANONICAL_BY_PROGRAM = new Map<number, Map<string, string[]>>();
+const LEGACY_STRIPPED_TO_CANONICAL_GLOBAL = new Map<string, string[] | null>();
+for (const [legacyCode, legacyText] of Object.entries(LEGACY_SUBJECT_TEXT_BY_CODE)) {
+  const mapped = LEGACY_CODE_TO_CANONICAL_SUBJECTS[legacyCode];
+  if (!mapped || mapped.length === 0) continue;
+  const pid = Number(legacyCode.slice(0, 2));
+  const st = stripCodeAndBracket(legacyText);
+  if (!st || !Number.isFinite(pid) || pid < 1) continue;
+  const stClean = stripWorkshopParen(st);
+  const keys = stClean && stClean !== st ? [st, stClean] : [st];
+  const progCanon = CANONICAL_STRIPPED_BY_PROGRAM.get(pid);
+  let progMap = LEGACY_STRIPPED_TO_CANONICAL_BY_PROGRAM.get(pid);
+  if (!progMap) {
+    progMap = new Map<string, string[]>();
+    LEGACY_STRIPPED_TO_CANONICAL_BY_PROGRAM.set(pid, progMap);
+  }
+  for (const k of keys) {
+    if (!progCanon?.has(k) && (!progMap.has(k) || mapped.length > (progMap.get(k)?.length || 0))) {
+      progMap.set(k, mapped);
+    }
+    if (mapped.length > 1 && !CANONICAL_STRIPPED_GLOBAL.has(k)) {
+      if (!LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.has(k)) {
+        LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.set(k, mapped);
+      } else {
+        const existing = LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.get(k);
+        if (existing && existing.join('||') !== mapped.join('||')) {
+          LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.set(k, null);
+        }
+      }
+    }
+  }
+}
+
+export const CATALOG_CURRICULUM_STATS = {
+  totalPrograms: TRAINING_PROGRAMS.length,
+  totalSubjects: _totalSubjects,
+  firstCode: _firstCode || '01_01',
+  lastCode: _lastCode || '43_15',
+  deepProgramsCount: _deepProgramsCount,
+  flatProgramsCount: _flatProgramsCount
+};
+
+export function getCanonicalSubjectForLeaf(smId: string, ssIdx: number): string | undefined {
+  return CANONICAL_LEAF_BY_KEY.get(`${smId}::${ssIdx}`)?.subject;
+}
+
+export function getLegacyCodesForCanonicalSubject(subject: string): string[] {
+  const code = extractLegacySubjectCode(subject);
+  if (!code) return [];
+  return CANONICAL_LEAF_BY_CODE.get(code)?.legacyCodes || [];
+}
+
+export function areCanonicalSubjectsEqual(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  const na = a.trim().toLowerCase();
+  const nb = b.trim().toLowerCase();
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const ca = extractLegacySubjectCode(na);
+  const cb = extractLegacySubjectCode(nb);
+  const sa = stripCodeAndBracket(na);
+  const sb = stripCodeAndBracket(nb);
+  if (ca && cb) {
+    if (ca !== cb) return false;
+    if (!sa || !sb) return true;
+    return sa === sb || stripWorkshopParen(sa) === stripWorkshopParen(sb);
+  }
+  if (!ca || !cb) {
+    return sa.length >= 4 && (sa === sb || stripWorkshopParen(sa) === stripWorkshopParen(sb));
+  }
+  return false;
+}
+
+export function expandSubjectToCanonical(
+  programId: number,
+  rawSubject: string,
+  preferLegacy = false
+): string[] {
+  const trimmed = rawSubject.trim();
+  if (!trimmed) return [];
+  const rawLower = trimmed.toLowerCase();
+  const progSubjects = CANONICAL_SUBJECTS_BY_PROGRAM.get(programId) || [];
+
+  // 1. Exact canonical match (never re-expand an already canonical subject)
+  const exact = progSubjects.find((s) => s.toLowerCase() === rawLower);
+  if (exact) return [exact];
+
+  const code = extractLegacySubjectCode(rawLower);
+  const stripped = stripCodeAndBracket(trimmed);
+  const strippedClean = stripWorkshopParen(stripped);
+  const legacyMapped = code ? LEGACY_CODE_TO_CANONICAL_SUBJECTS[code] : undefined;
+  const legacyText = code ? LEGACY_SUBJECT_TEXT_BY_CODE[code] : undefined;
+  const canonByCode = code ? CANONICAL_LEAF_BY_CODE.get(code) : undefined;
+
+  const findByStrippedTitle = (): string | undefined => {
+    if (!stripped) return undefined;
+    return progSubjects.find((s) => {
+      const cs = stripCodeAndBracket(s);
+      return cs === stripped || stripWorkshopParen(cs) === strippedClean;
+    });
+  };
+
+  if (code && canonByCode && canonByCode.programId === programId) {
+    const canonStripped = stripCodeAndBracket(canonByCode.subject);
+    const legacyStripped = legacyText ? stripCodeAndBracket(legacyText) : '';
+    const legacyClean = stripWorkshopParen(legacyStripped);
+
+    const rawMatchesLegacy = Boolean(
+      legacyText &&
+        (rawLower === legacyText.toLowerCase() ||
+          (stripped && (stripped === legacyStripped || strippedClean === legacyClean)) ||
+          (stripped &&
+            (stripped.includes('&') || stripped.includes(',')) &&
+            stripped !== canonStripped &&
+            !canonStripped.includes(stripped) &&
+            legacyStripped.includes(stripped)))
+    );
+
+    if (stripped && (stripped === canonStripped || strippedClean === stripWorkshopParen(canonStripped))) {
+      const isExactLegacyString = Boolean(legacyText && rawLower === legacyText.toLowerCase());
+      if ((preferLegacy ? rawMatchesLegacy : isExactLegacyString) && legacyMapped && legacyMapped.length > 0) {
+        return [...legacyMapped];
+      }
+      return [canonByCode.subject];
+    }
+
+    if (
+      legacyMapped &&
+      legacyMapped.length > 0 &&
+      (rawMatchesLegacy || (preferLegacy && stripped !== canonStripped) || (!stripped && preferLegacy))
+    ) {
+      return [...legacyMapped];
+    }
+
+    if (!preferLegacy && !stripped) {
+      return [canonByCode.subject];
+    }
+
+    if (stripped && stripped !== canonStripped) {
+      const byTitle = findByStrippedTitle();
+      if (byTitle) return [byTitle];
+      if (legacyMapped && legacyMapped.length > 0) return [...legacyMapped];
+    }
+
+    return [canonByCode.subject];
+  }
+
+  if (code && legacyMapped && legacyMapped.length > 0) {
+    return [...legacyMapped];
+  }
+
+  const byTitle = findByStrippedTitle();
+  if (byTitle) return [byTitle];
+
+  if (stripped) {
+    const progLegacyMap = LEGACY_STRIPPED_TO_CANONICAL_BY_PROGRAM.get(programId);
+    const byLegacyTitle = progLegacyMap?.get(stripped) || progLegacyMap?.get(strippedClean);
+    if (byLegacyTitle && byLegacyTitle.length > 0) {
+      return [...byLegacyTitle];
+    }
+  }
+
+  return [trimmed];
+}
+
+export function expandAnyLegacySubject(
+  rawSubject: string,
+  preferLegacy = false,
+  programId?: number
+): string[] {
+  const trimmed = (rawSubject || '').trim();
+  if (!trimmed) return [];
+  if (typeof programId === 'number' && Number.isFinite(programId) && programId >= 1) {
+    return expandSubjectToCanonical(programId, trimmed, preferLegacy);
+  }
+  const code = extractLegacySubjectCode(trimmed);
+  if (code) {
+    const pid = Number(code.slice(0, 2));
+    if (Number.isFinite(pid) && pid >= 1) {
+      return expandSubjectToCanonical(pid, trimmed, preferLegacy);
+    }
+  }
+  const stripped = stripCodeAndBracket(trimmed);
+  if (stripped) {
+    const strippedClean = stripWorkshopParen(stripped);
+    const globalHit =
+      LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.get(stripped) ??
+      LEGACY_STRIPPED_TO_CANONICAL_GLOBAL.get(strippedClean);
+    if (globalHit && globalHit.length > 0) {
+      return [...globalHit];
+    }
+  }
+  return [trimmed];
+}
+
+export function getProgramTotalJp(prog: TrainingProgram): number {
+  if (typeof prog.totalJp === 'number' && prog.totalJp > 0) return prog.totalJp;
+  return PROGRAM_CURRICULUM_HIERARCHY[prog.id]?.totalJp || Math.max(24, prog.durationDays * 8);
+}
+
+export function getProgramCurriculumTree(prog: TrainingProgram): CurriculumMateriGroup[] {
+  if (prog.curriculumTree && prog.curriculumTree.length > 0) return prog.curriculumTree;
+  return PROGRAM_CURRICULUM_HIERARCHY[prog.id]?.groups || [];
+}
+
+export function getSubjectHierarchyDetails(
+  programId: number,
+  subjectName: string
+): {
+  jp: number;
+  materiTitle?: string;
+  groupType?: CurriculumMateriGroup['groupType'];
+  subMateriTitle: string;
+  subSubMateris: string[];
+} {
+  const prog = TRAINING_PROGRAMS.find((p) => p.id === programId);
+  const tree = PROGRAM_CURRICULUM_HIERARCHY[programId]?.groups || [];
+  const expanded = expandSubjectToCanonical(programId, subjectName, false);
+  const expandedLeaves = expanded
+    .map((s) => {
+      const c = extractLegacySubjectCode(s);
+      return c ? CANONICAL_LEAF_BY_CODE.get(c) : undefined;
+    })
+    .filter((info): info is CanonicalLeafInfo => Boolean(info && info.programId === programId));
+
+  if (expandedLeaves.length === 1) {
+    const only = expandedLeaves[0];
+    return {
+      jp: only.jp,
+      materiTitle: only.isSubSub ? `${only.materiTitle} · ${only.subMateriTitle}` : only.materiTitle,
+      groupType: only.groupType,
+      subMateriTitle: only.leafTitle,
+      subSubMateris: []
+    };
+  }
+
+  if (expandedLeaves.length > 1) {
+    const first = expandedLeaves[0];
+    const totalShare = expandedLeaves.reduce((s, item) => s + item.jp, 0);
+    return {
+      jp: Math.max(1, Math.round(totalShare)),
+      materiTitle: first.materiTitle,
+      groupType: first.groupType,
+      subMateriTitle: subjectName.replace(/^\d{2}_\d{2}\s*[-–—]\s*/, ''),
+      subSubMateris: expandedLeaves.map((m) => m.leafTitle)
+    };
+  }
+
+  // Normalized text fallback for uncoded or custom subject strings (never match raw legacy XX_YY codes)
+  const strippedNorm = stripCodeAndBracket(subjectName);
+  if (strippedNorm) {
+    for (const grp of tree) {
+      for (const sm of grp.subMateris) {
+        const titleNorm = sm.title.trim().toLowerCase();
+        if (titleNorm && titleNorm === strippedNorm) {
+          return {
+            jp: sm.jp,
+            materiTitle: grp.materiTitle,
+            groupType: grp.groupType,
+            subMateriTitle: sm.title,
+            subSubMateris: sm.subSubMateris
+          };
+        }
+        if (sm.subSubMateris && sm.subSubMateris.length > 0) {
+          const splits = splitJpAcrossLeaves(sm.jp, sm.subSubMateris.length);
+          const hitIdx = sm.subSubMateris.findIndex((leaf) => leaf.trim().toLowerCase() === strippedNorm);
+          if (hitIdx >= 0) {
+            return {
+              jp: splits[hitIdx] ?? 1,
+              materiTitle: `${grp.materiTitle} · ${sm.title}`,
+              groupType: grp.groupType,
+              subMateriTitle: sm.subSubMateris[hitIdx],
+              subSubMateris: []
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback estimation based on program totalJp divided evenly across its subjects
+  const allSubjCount = prog
+    ? Math.max(
+        1,
+        (prog.curriculum.basic?.length || 0) +
+          (prog.curriculum.core?.length || 0) +
+          (prog.curriculum.supporting?.length || 0) +
+          (prog.curriculum.others?.length || 0)
+      )
+    : 5;
+  const fallbackTotal = prog ? getProgramTotalJp(prog) : 45;
+  return {
+    jp: Math.max(4, Math.round(fallbackTotal / allSubjCount)),
+    subMateriTitle: subjectName.replace(/^\d{2}_\d{2}\s*[-–—]\s*/, ''),
+    subSubMateris: []
+  };
+}
+
+export function getSubjectJpFromHierarchy(programId: number, subjectName: string): number {
+  return getSubjectHierarchyDetails(programId, subjectName).jp;
+}
+

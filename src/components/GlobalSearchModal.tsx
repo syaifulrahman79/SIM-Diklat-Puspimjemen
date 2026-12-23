@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { TRAINING_PROGRAMS, TrainingProgram } from '../data/programsData.ts';
+import { TRAINING_PROGRAMS, CATALOG_CURRICULUM_STATS, TrainingProgram } from '../data/programsData.ts';
 import { 
   LECTURERS_DATA, 
   Lecturer, 
@@ -35,6 +35,7 @@ interface GlobalSearchModalProps {
   onNavigateToTab: (tab: ActiveTab, extra?: any) => void;
   onSelectLecturer?: (lecturerId: number, destination?: 'lecturers' | 'wi-form') => void;
   onOpenRundownForProgram?: (prog: TrainingProgram) => void;
+  onOpenTimetableForLecturer?: (lecturerId: number) => void;
 }
 
 export type SearchCategoryFilter = 'ALL' | 'MENUS' | 'LECTURERS' | 'PROGRAMS' | 'SUBJECTS';
@@ -46,16 +47,17 @@ interface MenuShortcut {
   subtitle: string;
   keywords: string[];
   badge: string;
+  extra?: any;
 }
 
 const MENU_SHORTCUTS: MenuShortcut[] = [
   {
     id: 'menu-wi-form',
     tab: 'wi-form',
-    title: 'Form Identifikasi 60 Widyaiswara (Pilihan Diklat & Materi)',
-    subtitle: 'Input pilihan diklat (>2 diklat) & maks 2 materi per diklat oleh 60 WI Puspimjemenhan',
+    title: `Form Identifikasi ${LECTURERS_DATA.length} Widyaiswara (Pilihan Diklat & Materi)`,
+    subtitle: `Input pilihan diklat (>2 diklat) & maks 2 materi per diklat oleh ${LECTURERS_DATA.length} WI Puspimjemenhan`,
     keywords: ['form', 'identifikasi', 'pilihan', 'materi', 'wi', 'widyaiswara', 'kuota'],
-    badge: 'Form 60 WI'
+    badge: `Form ${LECTURERS_DATA.length} WI`
   },
   {
     id: 'menu-rundown',
@@ -68,7 +70,7 @@ const MENU_SHORTCUTS: MenuShortcut[] = [
   {
     id: 'menu-lecturers',
     tab: 'lecturers',
-    title: 'Direktori 60 Widyaiswara & Alokasi Pemateri Eksternal',
+    title: `Direktori ${LECTURERS_DATA.length} Widyaiswara & Alokasi Pemateri Eksternal`,
     subtitle: 'Data lengkap WI Puspimjemenhan BPSDM Han Kemhan RI & Narasumber Luar Satker',
     keywords: ['direktori', 'widyaiswara', 'wi', 'pemateri', 'eksternal', 'narasumber', 'beban', 'salemba', 'pondok labu'],
     badge: 'Direktori WI & Eksternal'
@@ -77,9 +79,25 @@ const MENU_SHORTCUTS: MenuShortcut[] = [
     id: 'menu-catalog',
     tab: 'catalog',
     title: 'Katalog 43 Program Diklat & Kode Materi TA 2027',
-    subtitle: 'Silabus lengkap 43 diklat dengan 372 kode materi (01_01 s.d. 43_07)',
+    subtitle: `Silabus lengkap ${CATALOG_CURRICULUM_STATS.totalPrograms} diklat dengan ${CATALOG_CURRICULUM_STATS.totalSubjects} kode materi (${CATALOG_CURRICULUM_STATS.firstCode} s.d. ${CATALOG_CURRICULUM_STATS.lastCode})`,
     keywords: ['katalog', 'diklat', 'program', 'kursus', 'workshop', 'silabus', 'kode materi'],
     badge: 'Katalog 43 Diklat'
+  },
+  {
+    id: 'menu-submateri-mapping',
+    tab: 'submateri-mapping',
+    title: 'Mapping Rekomendasi Pemateri Sub-Sub Materi (4-Level)',
+    subtitle: 'Pemetaan pengampu Diklat › Materi › Sub Materi › Sub-Sub Materi & edit manual Kakursus/Wakakursus',
+    keywords: ['mapping', 'pemateri', 'sub sub materi', 'sub-sub materi', 'pengampu', 'kakursus', 'wakakursus', 'rekomendasi', '4-level', 'hierarki'],
+    badge: 'Mapping Sub-Sub Materi'
+  },
+  {
+    id: 'menu-compliance',
+    tab: 'compliance',
+    title: 'Panduan & Audit Kepatuhan Permen PANRB No. 42 Tahun 2021',
+    subtitle: 'Audit lintas jenjang Pasal 10–11, surat tugas tertulis, target AK tahunan Pasal 24–27, 111 butir Pasal 8–9 & PDF resmi',
+    keywords: ['permen', 'panrb', '42', '2021', 'audit', 'kepatuhan', 'pasal 8', 'pasal 10', 'pasal 11', 'pasal 24', 'angka kredit', 'ak', 'lintas jenjang', 'surat tugas', 'butir'],
+    badge: 'Audit Permen 42'
   },
   {
     id: 'menu-eligibility',
@@ -95,7 +113,17 @@ const MENU_SHORTCUTS: MenuShortcut[] = [
     title: 'Jadwal & Kalender Pelaksanaan Diklat TA 2027',
     subtitle: 'Kalender Triwulan I s.d. IV untuk 43 program pelatihan',
     keywords: ['jadwal', 'kalender', 'triwulan', 'tanggal', '2027'],
-    badge: 'Kalender 2027'
+    badge: 'Kalender 2027',
+    extra: { mode: 'calendar' }
+  },
+  {
+    id: 'menu-wi-timetable',
+    tab: 'schedule',
+    title: 'Timetable Masing-Masing Widyaiswara (65 WI)',
+    subtitle: 'Grafik timeline Jan–Des 2027 per WI lengkap dengan penjelasan jadwal, jeda & Permen PANRB 42/2021',
+    keywords: ['timetable', 'timestable', 'jadwal wi', 'jadwal mengajar', 'gantt', 'kronologi'],
+    badge: 'Timetable WI',
+    extra: { mode: 'wi-timetable' }
   },
   {
     id: 'menu-registration',
@@ -121,7 +149,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onSelectProgram,
   onNavigateToTab,
   onSelectLecturer,
-  onOpenRundownForProgram
+  onOpenRundownForProgram,
+  onOpenTimetableForLecturer
 }) => {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<SearchCategoryFilter>('ALL');
@@ -274,7 +303,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const quickHyperlinks = [
     { label: 'Kolonel Arh R. Novi Setiana', q: 'Novi Setiana' },
     { label: 'Kolonel Pas Syamsul Hilal', q: 'Syamsul Hilal' },
-    { label: 'Dra. Suharin Zulaikha', q: 'Suharin Zulaikha' },
+    { label: 'Pembina Utama Muda IV/c Suhendra', q: 'Suhendra' },
     { label: 'BSSN (Pemateri Eksternal)', q: 'BSSN' },
     { label: 'Susun Rundown Otomatis', q: 'Rundown' },
     { label: 'Kode Materi 02_01', q: '02_01' },
@@ -427,7 +456,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       key={menu.id}
                       onClick={() => {
                         onClose();
-                        onNavigateToTab(menu.tab);
+                        onNavigateToTab(menu.tab, menu.extra);
                       }}
                       className="p-3 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/30 transition cursor-pointer flex items-center justify-between gap-3 group"
                     >
@@ -478,7 +507,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     key={menu.id}
                     onClick={() => {
                       onClose();
-                      onNavigateToTab(menu.tab);
+                      onNavigateToTab(menu.tab, menu.extra);
                     }}
                     className="p-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/40 hover:border-emerald-500 hover:bg-emerald-50 transition cursor-pointer flex items-center justify-between gap-2 group"
                   >
@@ -569,8 +598,22 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                           className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center gap-1 transition cursor-pointer"
                         >
                           <ClipboardList className="w-3 h-3" />
-                          <span>Form Pilihan WI</span>
+                          <span>Form WI</span>
                         </button>
+                        {onOpenTimetableForLecturer && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onClose();
+                              onOpenTimetableForLecturer(lec.id);
+                            }}
+                            className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold text-[10px] flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
+                          >
+                            <Calendar className="w-3 h-3" />
+                            <span>Timetable</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

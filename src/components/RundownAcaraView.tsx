@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { TRAINING_PROGRAMS, TrainingProgram } from '../data/programsData.ts';
+import {
+  TRAINING_PROGRAMS,
+  TrainingProgram,
+  areCanonicalSubjectsEqual,
+  expandSubjectToCanonical
+} from '../data/programsData.ts';
 import { 
   LECTURERS_DATA, 
   Lecturer, 
@@ -28,7 +33,8 @@ import {
   Award,
   ExternalLink,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  FolderOpen
 } from 'lucide-react';
 
 export interface RundownSession {
@@ -68,9 +74,10 @@ interface RundownAcaraViewProps {
   assignments: AssignmentRecord[];
   onNavigateToLecturer?: (lecturerId: number) => void;
   onSelectProgramDetail?: (program: TrainingProgram) => void;
+  onOpenHanjarForSubject?: (subjectName: string, programId?: number, lecturerName?: string) => void;
 }
 
-const STORAGE_KEY_RUNDOWNS = 'sim_diklat_program_rundowns_v1';
+const STORAGE_KEY_RUNDOWNS = 'sim_diklat_program_rundowns_v3_katalog2027_split';
 
 // Helper to add working days (skipping Saturday & Sunday if duration > 5)
 function addWorkingDays(startIso: string, dayOffset: number): { iso: string; display: string } {
@@ -118,9 +125,10 @@ export function generateAutomaticRundown(
     institution: string;
   } => {
     const normSubj = subj.trim().toLowerCase();
-    // 1. Check existing assignments for exact or partial subject match
-    const exactAsg = progAssignments.find(a => a.subject.trim().toLowerCase() === normSubj) ||
-      progAssignments.find(a => normSubj.includes(a.subject.trim().toLowerCase()) || a.subject.trim().toLowerCase().includes(normSubj));
+    // 1. Check existing assignments for exact/canonical subject match
+    const exactAsg =
+      progAssignments.find(a => a.subject.trim().toLowerCase() === normSubj) ||
+      progAssignments.find(a => areCanonicalSubjectsEqual(a.subject, subj));
 
     if (exactAsg) {
       if (exactAsg.isExternal || exactAsg.lecturerId >= 900) {
@@ -141,7 +149,7 @@ export function generateAutomaticRundown(
 
     // 2. Check if any external speaker specializes in this coded subject
     const matchingExt = externalSpeakers.find(ext =>
-      ext.subjects.some(es => es.trim().toLowerCase() === normSubj || normSubj.includes(es.slice(0, 5).toLowerCase()))
+      ext.subjects.some(es => areCanonicalSubjectsEqual(subj, es))
     );
     if (matchingExt) {
       return {
@@ -387,7 +395,8 @@ export const RundownAcaraView: React.FC<RundownAcaraViewProps> = ({
   initialProgram,
   assignments,
   onNavigateToLecturer,
-  onSelectProgramDetail
+  onSelectProgramDetail,
+  onOpenHanjarForSubject
 }) => {
   const [selectedProgramId, setSelectedProgramId] = useState<number>(
     initialProgram ? initialProgram.id : TRAINING_PROGRAMS[0].id
@@ -410,7 +419,104 @@ export const RundownAcaraView: React.FC<RundownAcaraViewProps> = ({
     if (typeof window === 'undefined') return {};
     try {
       const raw = localStorage.getItem(STORAGE_KEY_RUNDOWNS);
-      return raw ? JSON.parse(raw) : {};
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return {};
+
+      const PRACTICE_PREFIX = 'Pendalaman Studi Kasus & Praktik Terpadu: ';
+      let changed = false;
+      const healedMap: Record<number, ProgramRundownData> = {};
+
+      for (const [k, val] of Object.entries(parsed as Record<string, ProgramRundownData>)) {
+        const pid = Number(val?.programId ?? k);
+        if (!val || !Array.isArray(val.days) || !Number.isFinite(pid) || pid < 1) {
+          healedMap[Number(k)] = val;
+          continue;
+        }
+        const existingTitles = new Set<string>();
+        val.days.forEach(day =>
+          (day.sessions || []).forEach(s => {
+            if (s?.activityTitle) existingTitles.add(s.activityTitle.trim().toLowerCase());
+          })
+        );
+        let progChanged = false;
+        const nextDays = val.days.map(day => {
+          if (!Array.isArray(day.sessions)) return day;
+          const nextSessions: RundownSession[] = [];
+          let dayChanged = false;
+          for (const s of day.sessions) {
+            if (
+              !s ||
+              !s.activityTitle ||
+              (s.sessionType !== 'MATERI_POKOK' && s.sessionType !== 'PRAKTIK_DISKUSI')
+            ) {
+              nextSessions.push(s);
+              continue;
+            }
+            const hasPracticePrefix = s.activityTitle.startsWith(PRACTICE_PREFIX);
+            const rawTitle = hasPracticePrefix
+              ? s.activityTitle.slice(PRACTICE_PREFIX.length).trim()
+              : s.activityTitle.trim();
+            const expanded = expandSubjectToCanonical(pid, rawTitle, false);
+            if (expanded.length === 0) {
+              nextSessions.push(s);
+              continue;
+            }
+            const firstTitle = hasPracticePrefix ? `${PRACTICE_PREFIX}${expanded[0]}` : expanded[0];
+            const firstCode = expanded[0].match(/^(\d{2}_\d{2})/)?.[1] || s.subjectCode;
+            if (expanded.length === 1) {
+              if (firstTitle !== s.activityTitle || firstCode !== s.subjectCode) {
+                dayChanged = true;
+                nextSessions.push({ ...s, activityTitle: firstTitle, subjectCode: firstCode });
+              } else {
+                nextSessions.push(s);
+              }
+            } else {
+              dayChanged = true;
+              const splitJp = Math.max(1, Math.round((s.jp || 2) / expanded.length));
+              nextSessions.push({
+                ...s,
+                activityTitle: firstTitle,
+                subjectCode: firstCode,
+                jp: splitJp
+              });
+              existingTitles.add(firstTitle.toLowerCase());
+              expanded.slice(1).forEach((extraSubj, idx) => {
+                const extraTitle = hasPracticePrefix ? `${PRACTICE_PREFIX}${extraSubj}` : extraSubj;
+                if (existingTitles.has(extraTitle.toLowerCase())) return;
+                existingTitles.add(extraTitle.toLowerCase());
+                nextSessions.push({
+                  ...s,
+                  id: `${s.id}_split_${idx + 1}`,
+                  timeSlot: 'Sesuaikan Slot',
+                  subjectCode: extraSubj.match(/^(\d{2}_\d{2})/)?.[1] || s.subjectCode,
+                  activityTitle: extraTitle,
+                  jp: splitJp,
+                  notes: s.notes
+                    ? `${s.notes} · Dipisahkan otomatis dari materi gabungan lama`
+                    : 'Dipisahkan otomatis dari materi gabungan lama'
+                });
+              });
+            }
+          }
+          if (dayChanged) {
+            progChanged = true;
+            return { ...day, sessions: nextSessions };
+          }
+          return day;
+        });
+        if (progChanged) {
+          changed = true;
+          healedMap[pid] = { ...val, days: nextDays };
+        } else {
+          healedMap[pid] = val;
+        }
+      }
+
+      if (changed) {
+        localStorage.setItem(STORAGE_KEY_RUNDOWNS, JSON.stringify(healedMap));
+      }
+      return healedMap;
     } catch {
       return {};
     }
@@ -900,6 +1006,23 @@ export const RundownAcaraView: React.FC<RundownAcaraViewProps> = ({
                                   </div>
                                   {session.notes && (
                                     <div className="text-[11px] text-slate-500 mt-0.5 italic">{session.notes}</div>
+                                  )}
+                                  {!isBreak && session.jp > 0 && onOpenHanjarForSubject && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenHanjarForSubject(
+                                          session.activityTitle,
+                                          currentProgram.id,
+                                          session.instructorName
+                                        )
+                                      }
+                                      className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold transition cursor-pointer"
+                                      title="Buka atau sematkan Bahan Ajar (Hanjar) Google Drive untuk sesi materi ini"
+                                    >
+                                      <FolderOpen className="w-3 h-3 text-emerald-700" />
+                                      <span>Bahan Ajar (Hanjar) Google Drive &amp; Embed</span>
+                                    </button>
                                   )}
                                 </div>
                               )}

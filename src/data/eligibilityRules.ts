@@ -137,7 +137,7 @@ export function evaluateEligibility(profile: ParticipantProfile): EligibilityRes
         const pnsReq = program.targetParticipants.pns.toLowerCase();
         const pRank = profile.rank.toLowerCase();
 
-        if (pnsReq.includes('pembina iv') && !pRank.includes('iv/')) {
+        if (pnsReq.includes('pembina iv') && !pnsReq.includes('iii/') && !pRank.includes('iv/')) {
           isEligible = false;
           reasons.push(`Dikhususkan bagi PNS Golongan IV (Pembina).`);
         } else if (pnsReq.includes('iii/c s.d. iii/d') && !pRank.includes('iii/c') && !pRank.includes('iii/d')) {
