@@ -40,6 +40,12 @@ import {
   AssignmentRecord,
   AssignmentSpeakerRole,
   ProgramLeadershipOverride,
+  KAKURSUS_REQUIREMENT_LABEL,
+  KAKURSUS_REQUIREMENT_SHORT,
+  WAKAKURSUS_REQUIREMENT_LABEL,
+  WAKAKURSUS_REQUIREMENT_SHORT,
+  isEligibleForKakursus,
+  isEligibleForWakakursus,
   getStoredAssignments, 
   getProgramTniSipilBalance,
   getAllProgramLeadershipRecommendations,
@@ -111,8 +117,10 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
   const subjectCoverage = getProgramSubjectCoverage(program, storedAssignments, prefs);
   const subjectCoverageMap = new Map(subjectCoverage.items.map(it => [it.subject.trim().toLowerCase(), it]));
   const leadershipRec = getAllProgramLeadershipRecommendations(storedAssignments, prefs, leadershipOverrides).get(program.id);
+  const utamaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Utama');
   const madyaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Madya');
   const mudaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Muda');
+  const pertamaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Pertama');
 
   const renderSubjectWithHanjarButton = (subjectTitle: string, isCore?: boolean) => {
     const attachedHanjars = getHanjarForSubject(subjectTitle, program.id, hanjarDocs);
@@ -598,13 +606,13 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* Rekomendasi Kakursus (WI Ahli Madya) & Wakakursus (WI Ahli Muda) — Bisa Edit Manual */}
+                {/* Rekomendasi Kakursus (Muda/Madya/Utama) & Wakakursus (Pertama/Muda/Madya/Utama) — Bisa Edit Manual */}
                 {leadershipRec && (
                   <div className="space-y-2.5">
                     {onSaveLeadershipOverride && (
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <span className="text-slate-300 font-medium">
-                          Penetapan Pimpinan Kursus: Kakursus (WI Ahli Madya) &amp; Wakakursus (WI Ahli Muda)
+                          Penetapan Pimpinan Kursus: Kakursus ({KAKURSUS_REQUIREMENT_SHORT}) &amp; Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT})
                         </span>
                         <div className="flex items-center gap-2">
                           {(leadershipRec.isKakursusManual || leadershipRec.isWakakursusManual) && onClearLeadershipOverride && (
@@ -634,33 +642,64 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                     )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="p-3.5 rounded-xl bg-slate-800/90 border border-amber-500/40 space-y-1.5">
+                      <div className={`p-3.5 rounded-xl bg-slate-800/90 border space-y-1.5 ${
+                        leadershipRec.kakursus.meetsGradeRequirement === false ? 'border-red-500/70' : 'border-amber-500/40'
+                      }`}>
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold text-amber-300 flex items-center gap-1.5">
                             <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                             <span>Rekomendasi Kakursus</span>
                           </span>
                           <span className="font-semibold text-amber-200 whitespace-nowrap">
-                            WI Ahli Madya · {leadershipRec.isKakursusManual ? 'Manual' : 'Otomatis'}
+                            WI Ahli {leadershipRec.kakursus.grade} · {leadershipRec.isKakursusManual ? 'Manual' : 'Otomatis'}
                           </span>
                         </div>
                         {editingLeadership && onSaveLeadershipOverride ? (
                           <div className="space-y-1.5 pt-0.5">
                             <select
-                              aria-label="Pilih Kakursus (WI Ahli Madya)"
+                              aria-label={`Pilih Kakursus (${KAKURSUS_REQUIREMENT_LABEL})`}
                               value={leadershipRec.kakursus.lecturerId}
                               onChange={(e) =>
                                 onSaveLeadershipOverride(program.id, {
                                   kakursusLecturerId: Number(e.target.value)
                                 })
                               }
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-xs text-white font-semibold focus:outline-none focus:border-amber-400"
+                              className={`w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border text-xs text-white font-semibold focus:outline-none ${
+                                leadershipRec.kakursus.meetsGradeRequirement === false
+                                  ? 'border-red-500 focus:border-red-400'
+                                  : 'border-slate-600 focus:border-amber-400'
+                              }`}
                             >
-                              {madyaLecturers.map(l => (
-                                <option key={l.id} value={l.id}>
-                                  {l.name} ({l.category})
-                                </option>
-                              ))}
+                              {!isEligibleForKakursus(leadershipRec.kakursus.grade) && (
+                                <optgroup label="Tidak Memenuhi Syarat Jenjang (Perlu Diganti)">
+                                  <option value={leadershipRec.kakursus.lecturerId}>
+                                    {leadershipRec.kakursus.name} · Ahli {leadershipRec.kakursus.grade} (Tidak Sesuai)
+                                  </option>
+                                </optgroup>
+                              )}
+                              {utamaLecturers.length > 0 && (
+                                <optgroup label="WI Ahli Utama">
+                                  {utamaLecturers.map(l => (
+                                    <option key={l.id} value={l.id}>
+                                      {l.name} ({l.category})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label="WI Ahli Madya">
+                                {madyaLecturers.map(l => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.name} ({l.category})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="WI Ahli Muda">
+                                {mudaLecturers.map(l => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.name} ({l.category})
+                                  </option>
+                                ))}
+                              </optgroup>
                             </select>
                             {leadershipRec.isKakursusManual && leadershipRec.autoKakursus && (
                               <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
@@ -689,39 +728,83 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                             {leadershipRec.kakursus.name}
                           </button>
                         )}
+                        {leadershipRec.kakursus.meetsGradeRequirement === false && (
+                          <div className="text-[10px] font-semibold text-red-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>{leadershipRec.kakursus.gradeRequirementNote}</span>
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-300">
                           {leadershipRec.kakursus.rankTitle} · {leadershipRec.kakursus.category}
                         </div>
                         <div className="text-[10px] text-slate-400">{leadershipRec.kakursus.reason}</div>
                       </div>
 
-                      <div className="p-3.5 rounded-xl bg-slate-800/90 border border-blue-500/40 space-y-1.5">
+                      <div className={`p-3.5 rounded-xl bg-slate-800/90 border space-y-1.5 ${
+                        leadershipRec.wakakursus.meetsGradeRequirement === false ? 'border-red-500/70' : 'border-blue-500/40'
+                      }`}>
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold text-blue-300 flex items-center gap-1.5">
                             <Shield className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                             <span>Rekomendasi Wakakursus</span>
                           </span>
                           <span className="font-semibold text-blue-200 whitespace-nowrap">
-                            WI Ahli Muda · {leadershipRec.isWakakursusManual ? 'Manual' : 'Otomatis'}
+                            WI Ahli {leadershipRec.wakakursus.grade} · {leadershipRec.isWakakursusManual ? 'Manual' : 'Otomatis'}
                           </span>
                         </div>
                         {editingLeadership && onSaveLeadershipOverride ? (
                           <div className="space-y-1.5 pt-0.5">
                             <select
-                              aria-label="Pilih Wakakursus (WI Ahli Muda)"
+                              aria-label={`Pilih Wakakursus (${WAKAKURSUS_REQUIREMENT_LABEL})`}
                               value={leadershipRec.wakakursus.lecturerId}
                               onChange={(e) =>
                                 onSaveLeadershipOverride(program.id, {
                                   wakakursusLecturerId: Number(e.target.value)
                                 })
                               }
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-xs text-white font-semibold focus:outline-none focus:border-blue-400"
+                              className={`w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border text-xs text-white font-semibold focus:outline-none ${
+                                leadershipRec.wakakursus.meetsGradeRequirement === false
+                                  ? 'border-red-500 focus:border-red-400'
+                                  : 'border-slate-600 focus:border-blue-400'
+                              }`}
                             >
-                              {mudaLecturers.map(l => (
-                                <option key={l.id} value={l.id}>
-                                  {l.name} ({l.category})
-                                </option>
-                              ))}
+                              {!isEligibleForWakakursus(leadershipRec.wakakursus.grade) && (
+                                <optgroup label="Tidak Memenuhi Syarat Jenjang (Perlu Diganti)">
+                                  <option value={leadershipRec.wakakursus.lecturerId}>
+                                    {leadershipRec.wakakursus.name} · Ahli {leadershipRec.wakakursus.grade} (Tidak Sesuai)
+                                  </option>
+                                </optgroup>
+                              )}
+                              <optgroup label="WI Ahli Pertama">
+                                {pertamaLecturers.map(l => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.name} ({l.category})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="WI Ahli Muda">
+                                {mudaLecturers.map(l => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.name} ({l.category})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="WI Ahli Madya">
+                                {madyaLecturers.map(l => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.name} ({l.category})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              {utamaLecturers.length > 0 && (
+                                <optgroup label="WI Ahli Utama">
+                                  {utamaLecturers.map(l => (
+                                    <option key={l.id} value={l.id}>
+                                      {l.name} ({l.category})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
                             </select>
                             {leadershipRec.isWakakursusManual && leadershipRec.autoWakakursus && (
                               <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
@@ -749,6 +832,12 @@ export const ProgramDetailModal: React.FC<ProgramDetailModalProps> = ({
                           >
                             {leadershipRec.wakakursus.name}
                           </button>
+                        )}
+                        {leadershipRec.wakakursus.meetsGradeRequirement === false && (
+                          <div className="text-[10px] font-semibold text-red-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>{leadershipRec.wakakursus.gradeRequirementNote}</span>
+                          </div>
                         )}
                         <div className="text-[11px] text-slate-300">
                           {leadershipRec.wakakursus.rankTitle} · {leadershipRec.wakakursus.category}

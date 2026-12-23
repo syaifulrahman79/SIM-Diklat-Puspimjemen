@@ -2689,7 +2689,7 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
                         </div>
                       </div>
                     </div>
-                    {/* Rekomendasi Kakursus (WI Ahli Madya) & Wakakursus (WI Ahli Muda) */}
+                    {/* Rekomendasi Kakursus (Muda/Madya/Utama) & Wakakursus (Pertama/Muda/Madya/Utama) */}
                     {(() => {
                       const lead = leadershipMap.get(prog.id);
                       if (!lead) return null;
@@ -2697,14 +2697,14 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
                           <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
                             <span className="text-[10px] font-bold text-amber-800 block">
-                              Rekomendasi Kakursus (WI Ahli Madya){lead.isKakursusManual ? ' · Manual' : ''}
+                              Rekomendasi Kakursus (WI Ahli {lead.kakursus.grade}){lead.isKakursusManual ? ' · Manual' : ''}
                             </span>
                             <span className="font-bold text-slate-900 text-[11px] block">{lead.kakursus.name}</span>
                             <span className="text-[10px] text-slate-600">{lead.kakursus.rankTitle}</span>
                           </div>
                           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                             <span className="text-[10px] font-bold text-blue-800 block">
-                              Rekomendasi Wakakursus (WI Ahli Muda){lead.isWakakursusManual ? ' · Manual' : ''}
+                              Rekomendasi Wakakursus (WI Ahli {lead.wakakursus.grade}){lead.isWakakursusManual ? ' · Manual' : ''}
                             </span>
                             <span className="font-bold text-slate-900 text-[11px] block">{lead.wakakursus.name}</span>
                             <span className="text-[10px] text-slate-600">{lead.wakakursus.rankTitle}</span>
@@ -2742,7 +2742,7 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
               Katalog Materi &amp; Mata Pelatihan TA 2027 (43 Program Diklat)
             </h3>
             <p className="text-xs text-slate-600 mb-4">
-              Daftar lengkap seluruh kurikulum mata pelatihan (Dasar, Inti, dan Penunjang) dari 43 program diklat beserta notifikasi keterisian materi serta rekomendasi Kakursus (WI Ahli Madya) &amp; Wakakursus (WI Ahli Muda).
+              Daftar lengkap seluruh kurikulum mata pelatihan (Dasar, Inti, dan Penunjang) dari 43 program diklat beserta notifikasi keterisian materi serta rekomendasi Kakursus (Muda/Madya/Utama) &amp; Wakakursus (Pertama/Muda/Madya/Utama).
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2770,13 +2770,13 @@ export const WiIdentificationFormView: React.FC<WiIdentificationFormViewProps> =
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] bg-white p-2.5 rounded-lg border border-slate-200">
                           <div>
                             <span className="font-bold text-amber-800 block">
-                              Kakursus (Ahli Madya){lead.isKakursusManual ? ' · Manual' : ''}:
+                              Kakursus (Ahli {lead.kakursus.grade}){lead.isKakursusManual ? ' · Manual' : ''}:
                             </span>
                             <span className="font-semibold text-slate-900">{lead.kakursus.name}</span>
                           </div>
                           <div>
                             <span className="font-bold text-blue-800 block">
-                              Wakakursus (Ahli Muda){lead.isWakakursusManual ? ' · Manual' : ''}:
+                              Wakakursus (Ahli {lead.wakakursus.grade}){lead.isWakakursusManual ? ' · Manual' : ''}:
                             </span>
                             <span className="font-semibold text-slate-900">{lead.wakakursus.name}</span>
                           </div>

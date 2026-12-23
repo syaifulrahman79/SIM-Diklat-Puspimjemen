@@ -15,6 +15,12 @@ import {
   AssignmentRecord,
   ProgramLeadershipOverride,
   ProgramLeadershipRecommendation,
+  KAKURSUS_REQUIREMENT_LABEL,
+  KAKURSUS_REQUIREMENT_SHORT,
+  WAKAKURSUS_REQUIREMENT_LABEL,
+  WAKAKURSUS_REQUIREMENT_SHORT,
+  isEligibleForKakursus,
+  isEligibleForWakakursus,
   getAllProgramLeadershipRecommendations
 } from '../data/assignmentStore.ts';
 import {
@@ -148,9 +154,67 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
   }, [scopeMode, selectedProgramId, searchTerm, groupFilter, gradeFilter, statusFilter]);
 
   const externalSpeakers = useMemo(() => getStoredExternalSpeakers(), []);
+  const utamaLecturers = useMemo(() => LECTURERS_DATA.filter(l => l.grade === 'Utama'), []);
   const madyaLecturers = useMemo(() => LECTURERS_DATA.filter(l => l.grade === 'Madya'), []);
   const mudaLecturers = useMemo(() => LECTURERS_DATA.filter(l => l.grade === 'Muda'), []);
   const pertamaLecturers = useMemo(() => LECTURERS_DATA.filter(l => l.grade === 'Pertama'), []);
+  const kakursusEligibleLecturers = useMemo(
+    () => LECTURERS_DATA.filter(l => isEligibleForKakursus(l.grade)),
+    []
+  );
+  const wakakursusEligibleLecturers = useMemo(
+    () => LECTURERS_DATA.filter(l => isEligibleForWakakursus(l.grade)),
+    []
+  );
+
+  const renderLeadershipOptions = (
+    role: 'kakursus' | 'wakakursus',
+    rec: ProgramLeadershipRecommendation,
+    teachingIds?: Set<number>
+  ) => {
+    const current = role === 'kakursus' ? rec.kakursus : rec.wakakursus;
+    const autoId = role === 'kakursus' ? rec.autoKakursus?.lecturerId : rec.autoWakakursus?.lecturerId;
+    const isCurrentEligible =
+      role === 'kakursus' ? isEligibleForKakursus(current.grade) : isEligibleForWakakursus(current.grade);
+    const groups =
+      role === 'kakursus'
+        ? [
+            { label: 'WI Ahli Utama', list: utamaLecturers },
+            { label: 'WI Ahli Madya', list: madyaLecturers },
+            { label: 'WI Ahli Muda', list: mudaLecturers }
+          ]
+        : [
+            { label: 'WI Ahli Pertama', list: pertamaLecturers },
+            { label: 'WI Ahli Muda', list: mudaLecturers },
+            { label: 'WI Ahli Madya', list: madyaLecturers },
+            { label: 'WI Ahli Utama', list: utamaLecturers }
+          ];
+
+    return (
+      <>
+        {!isCurrentEligible && (
+          <optgroup label="Tidak Memenuhi Syarat Jenjang (Perlu Diganti)">
+            <option value={current.lecturerId}>
+              {current.name} · Ahli {current.grade} (Tidak Sesuai Syarat)
+            </option>
+          </optgroup>
+        )}
+        {groups
+          .filter(g => g.list.length > 0)
+          .map(g => (
+            <optgroup key={g.label} label={g.label}>
+              {g.list.map(l => (
+                <option key={l.id} value={l.id}>
+                  {l.name} · {l.category}
+                  {teachingIds?.has(l.id) ? ' ★ Pengampu Diklat' : ''}
+                  {autoId === l.id ? ' (Rek.)' : ''}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+      </>
+    );
+  };
 
   const selectedProgram = useMemo(
     () => TRAINING_PROGRAMS.find(p => p.id === selectedProgramId) || TRAINING_PROGRAMS[0],
@@ -706,26 +770,30 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200">
-                {/* Kakursus (WI Ahli Madya) */}
+                {/* Kakursus (WI Ahli Muda, Madya, atau Utama) */}
                 <div className="p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-900 flex items-center gap-1.5">
                       <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>Kakursus</span>
-                      <span className="font-normal text-slate-500">(Ketentuan: WI Ahli Madya)</span>
+                      <span className="font-normal text-slate-500">(Syarat: {KAKURSUS_REQUIREMENT_SHORT})</span>
                     </span>
                     <span
                       className={`text-[11px] font-semibold whitespace-nowrap ${
-                        selectedLeadership.isKakursusManual ? 'text-amber-800' : 'text-emerald-700'
+                        selectedLeadership.kakursus.meetsGradeRequirement === false
+                          ? 'text-red-700'
+                          : selectedLeadership.isKakursusManual
+                          ? 'text-amber-800'
+                          : 'text-emerald-700'
                       }`}
                     >
-                      {selectedLeadership.isKakursusManual ? 'Manual' : 'Otomatis'}
+                      Ahli {selectedLeadership.kakursus.grade} · {selectedLeadership.isKakursusManual ? 'Manual' : 'Otomatis'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <select
-                      aria-label="Pilih Kakursus WI Ahli Madya"
+                      aria-label={`Pilih Kakursus (${KAKURSUS_REQUIREMENT_LABEL})`}
                       value={selectedLeadership.kakursus.lecturerId}
                       onChange={(e) => {
                         const nextId = Number(e.target.value);
@@ -735,15 +803,13 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                           onSaveLeadershipOverride(selectedProgram.id, { kakursusLecturerId: nextId });
                         }
                       }}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-slate-50 hover:bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-amber-600 focus:bg-white"
+                      className={`flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold text-slate-900 border rounded-lg focus:outline-none focus:bg-white ${
+                        selectedLeadership.kakursus.meetsGradeRequirement === false
+                          ? 'bg-red-50 border-red-400 focus:border-red-600'
+                          : 'bg-slate-50 hover:bg-white border-slate-300 focus:border-amber-600'
+                      }`}
                     >
-                      {madyaLecturers.map(l => (
-                        <option key={l.id} value={l.id}>
-                          {l.name} · {l.category}
-                          {teachingLecturerIdsInProgram.has(l.id) ? ' ★ Pengampu Diklat' : ''}
-                          {selectedLeadership.autoKakursus?.lecturerId === l.id ? ' (Rek. Awal)' : ''}
-                        </option>
-                      ))}
+                      {renderLeadershipOptions('kakursus', selectedLeadership, teachingLecturerIdsInProgram)}
                     </select>
                     {onSelectLecturer && (
                       <button
@@ -766,31 +832,42 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                     )}
                   </div>
 
+                  {selectedLeadership.kakursus.meetsGradeRequirement === false && (
+                    <div className="text-[11px] font-semibold text-red-700 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{selectedLeadership.kakursus.gradeRequirementNote}</span>
+                    </div>
+                  )}
+
                   <div className="text-[11px] text-slate-600">
                     {selectedLeadership.kakursus.rankTitle} · {selectedLeadership.kakursus.location} · {selectedLeadership.kakursus.reason}
                   </div>
                 </div>
 
-                {/* Wakakursus (WI Ahli Muda) */}
+                {/* Wakakursus (WI Ahli Pertama, Muda, Madya, atau Utama) */}
                 <div className="p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-900 flex items-center gap-1.5">
                       <Shield className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>Wakakursus</span>
-                      <span className="font-normal text-slate-500">(Ketentuan: WI Ahli Muda)</span>
+                      <span className="font-normal text-slate-500">(Syarat: {WAKAKURSUS_REQUIREMENT_SHORT})</span>
                     </span>
                     <span
                       className={`text-[11px] font-semibold whitespace-nowrap ${
-                        selectedLeadership.isWakakursusManual ? 'text-amber-800' : 'text-emerald-700'
+                        selectedLeadership.wakakursus.meetsGradeRequirement === false
+                          ? 'text-red-700'
+                          : selectedLeadership.isWakakursusManual
+                          ? 'text-amber-800'
+                          : 'text-emerald-700'
                       }`}
                     >
-                      {selectedLeadership.isWakakursusManual ? 'Manual' : 'Otomatis'}
+                      Ahli {selectedLeadership.wakakursus.grade} · {selectedLeadership.isWakakursusManual ? 'Manual' : 'Otomatis'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <select
-                      aria-label="Pilih Wakakursus WI Ahli Muda"
+                      aria-label={`Pilih Wakakursus (${WAKAKURSUS_REQUIREMENT_LABEL})`}
                       value={selectedLeadership.wakakursus.lecturerId}
                       onChange={(e) => {
                         const nextId = Number(e.target.value);
@@ -800,15 +877,13 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                           onSaveLeadershipOverride(selectedProgram.id, { wakakursusLecturerId: nextId });
                         }
                       }}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-slate-50 hover:bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 focus:bg-white"
+                      className={`flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold text-slate-900 border rounded-lg focus:outline-none focus:bg-white ${
+                        selectedLeadership.wakakursus.meetsGradeRequirement === false
+                          ? 'bg-red-50 border-red-400 focus:border-red-600'
+                          : 'bg-slate-50 hover:bg-white border-slate-300 focus:border-blue-600'
+                      }`}
                     >
-                      {mudaLecturers.map(l => (
-                        <option key={l.id} value={l.id}>
-                          {l.name} · {l.category}
-                          {teachingLecturerIdsInProgram.has(l.id) ? ' ★ Pengampu Diklat' : ''}
-                          {selectedLeadership.autoWakakursus?.lecturerId === l.id ? ' (Rek. Awal)' : ''}
-                        </option>
-                      ))}
+                      {renderLeadershipOptions('wakakursus', selectedLeadership, teachingLecturerIdsInProgram)}
                     </select>
                     {onSelectLecturer && (
                       <button
@@ -830,6 +905,13 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {selectedLeadership.wakakursus.meetsGradeRequirement === false && (
+                    <div className="text-[11px] font-semibold text-red-700 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{selectedLeadership.wakakursus.gradeRequirementNote}</span>
+                    </div>
+                  )}
 
                   <div className="text-[11px] text-slate-600">
                     {selectedLeadership.wakakursus.rankTitle} · {selectedLeadership.wakakursus.location} · {selectedLeadership.wakakursus.reason}
@@ -1714,7 +1796,7 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
             <div className="flex items-center gap-3 text-xs shrink-0">
               <span className="text-slate-600 tabular-nums flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-slate-400" />
-                <span>{madyaLecturers.length} WI Madya · {mudaLecturers.length} WI Muda</span>
+                <span>{kakursusEligibleLecturers.length} WI eligible Kakursus · {wakakursusEligibleLecturers.length} WI eligible Wakakursus</span>
               </span>
               {totalManualLeadershipCount > 0 && (
                 <button
@@ -1735,8 +1817,8 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
                   <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">No</th>
                   <th className="py-2.5 px-3 min-w-60 whitespace-nowrap">Program Diklat TA 2027</th>
-                  <th className="py-2.5 px-3 min-w-64 whitespace-nowrap">Kakursus (WI Ahli Madya)</th>
-                  <th className="py-2.5 px-3 min-w-64 whitespace-nowrap">Wakakursus (WI Ahli Muda)</th>
+                  <th className="py-2.5 px-3 min-w-64 whitespace-nowrap">Kakursus ({KAKURSUS_REQUIREMENT_SHORT})</th>
+                  <th className="py-2.5 px-3 min-w-64 whitespace-nowrap">Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT})</th>
                   <th className="py-2.5 px-3 w-28 text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
@@ -1766,7 +1848,7 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <select
-                          aria-label={`Kakursus ${prog.code}`}
+                          aria-label={`Kakursus ${prog.code} (${KAKURSUS_REQUIREMENT_LABEL})`}
                           value={rec.kakursus.lecturerId}
                           onChange={(e) => {
                             const nextId = Number(e.target.value);
@@ -1777,29 +1859,33 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                             }
                           }}
                           className={`w-full px-2 py-1.5 text-xs font-semibold rounded-md border focus:outline-none ${
-                            rec.isKakursusManual
+                            rec.kakursus.meetsGradeRequirement === false
+                              ? 'bg-red-50 border-red-400 text-red-950'
+                              : rec.isKakursusManual
                               ? 'bg-white border-amber-400 text-slate-900'
                               : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-white'
                           }`}
                         >
-                          {madyaLecturers.map(l => (
-                            <option key={l.id} value={l.id}>
-                              {l.name} ({l.category})
-                              {rec.autoKakursus?.lecturerId === l.id ? ' · Rek.' : ''}
-                            </option>
-                          ))}
+                          {renderLeadershipOptions('kakursus', rec)}
                         </select>
                         <div className="text-[10px] mt-0.5 text-slate-500">
-                          <span className={rec.isKakursusManual ? 'font-bold text-amber-800' : 'text-emerald-700 font-medium'}>
+                          <span className={rec.kakursus.meetsGradeRequirement === false ? 'font-bold text-red-700' : rec.isKakursusManual ? 'font-bold text-amber-800' : 'text-emerald-700 font-medium'}>
                             {rec.isKakursusManual ? 'Manual' : 'Otomatis'}
                           </span>
+                          {' · Ahli '}
+                          {rec.kakursus.grade}
                           {' · '}
                           {rec.kakursus.location}
                         </div>
+                        {rec.kakursus.meetsGradeRequirement === false && (
+                          <div className="text-[10px] font-semibold text-red-700 mt-0.5">
+                            {rec.kakursus.gradeRequirementNote}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3">
                         <select
-                          aria-label={`Wakakursus ${prog.code}`}
+                          aria-label={`Wakakursus ${prog.code} (${WAKAKURSUS_REQUIREMENT_LABEL})`}
                           value={rec.wakakursus.lecturerId}
                           onChange={(e) => {
                             const nextId = Number(e.target.value);
@@ -1810,25 +1896,29 @@ export const SubMateriMappingView: React.FC<SubMateriMappingViewProps> = ({
                             }
                           }}
                           className={`w-full px-2 py-1.5 text-xs font-semibold rounded-md border focus:outline-none ${
-                            rec.isWakakursusManual
+                            rec.wakakursus.meetsGradeRequirement === false
+                              ? 'bg-red-50 border-red-400 text-red-950'
+                              : rec.isWakakursusManual
                               ? 'bg-white border-blue-400 text-slate-900'
                               : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-white'
                           }`}
                         >
-                          {mudaLecturers.map(l => (
-                            <option key={l.id} value={l.id}>
-                              {l.name} ({l.category})
-                              {rec.autoWakakursus?.lecturerId === l.id ? ' · Rek.' : ''}
-                            </option>
-                          ))}
+                          {renderLeadershipOptions('wakakursus', rec)}
                         </select>
                         <div className="text-[10px] mt-0.5 text-slate-500">
-                          <span className={rec.isWakakursusManual ? 'font-bold text-amber-800' : 'text-emerald-700 font-medium'}>
+                          <span className={rec.wakakursus.meetsGradeRequirement === false ? 'font-bold text-red-700' : rec.isWakakursusManual ? 'font-bold text-amber-800' : 'text-emerald-700 font-medium'}>
                             {rec.isWakakursusManual ? 'Manual' : 'Otomatis'}
                           </span>
+                          {' · Ahli '}
+                          {rec.wakakursus.grade}
                           {' · '}
                           {rec.wakakursus.location}
                         </div>
+                        {rec.wakakursus.meetsGradeRequirement === false && (
+                          <div className="text-[10px] font-semibold text-red-700 mt-0.5">
+                            {rec.wakakursus.gradeRequirementNote}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="inline-flex items-center gap-1.5">

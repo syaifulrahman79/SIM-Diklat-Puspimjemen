@@ -440,18 +440,18 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                       </tr>
                       {targetLead && (
                         <tr>
-                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Kakursus (WI Ahli Madya)</td>
+                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Kakursus (Muda/Madya/Utama)</td>
                           <td className="p-1.5 border-r border-slate-200">
                             <span className="font-bold text-slate-900">{targetLead.kakursus.name}</span>{' '}
                             <span className="text-[9.5px] text-slate-600">
-                              ({targetLead.kakursus.rankTitle}) [{targetLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
+                              ({targetLead.kakursus.rankTitle} · Ahli {targetLead.kakursus.grade}) [{targetLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
                             </span>
                           </td>
-                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Wakakursus (WI Ahli Muda)</td>
+                          <td className="p-1.5 font-bold bg-slate-50 border-r border-slate-200">Wakakursus (Pertama/Muda/Madya/Utama)</td>
                           <td className="p-1.5">
                             <span className="font-bold text-slate-900">{targetLead.wakakursus.name}</span>{' '}
                             <span className="text-[9.5px] text-slate-600">
-                              ({targetLead.wakakursus.rankTitle}) [{targetLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
+                              ({targetLead.wakakursus.rankTitle} · Ahli {targetLead.wakakursus.grade}) [{targetLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
                             </span>
                           </td>
                         </tr>
@@ -521,9 +521,9 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                               </div>
                               {rowLead && (
                                 <div className="text-[8.5px] text-slate-700 mt-0.5">
-                                  Kakursus: <strong>{rowLead.kakursus.name}</strong> [{rowLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
+                                  Kakursus: <strong>{rowLead.kakursus.name}</strong> (Ahli {rowLead.kakursus.grade}) [{rowLead.isKakursusManual ? 'Manual' : 'Otomatis'}]
                                   {' · '}
-                                  Wakakursus: <strong>{rowLead.wakakursus.name}</strong> [{rowLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
+                                  Wakakursus: <strong>{rowLead.wakakursus.name}</strong> (Ahli {rowLead.wakakursus.grade}) [{rowLead.isWakakursusManual ? 'Manual' : 'Otomatis'}]
                                 </div>
                               )}
                             </td>
@@ -930,7 +930,7 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <th className="p-1.5 border-r border-slate-300 text-center w-28">Jadwal TA 2027</th>
                     <th className="p-1.5 border-r border-slate-300 text-center w-12">Kuota</th>
                     <th className="p-1.5 border-r border-slate-300 text-center w-28">Komposisi Pengampu</th>
-                    <th className="p-1.5 border-r border-slate-300 text-left w-40">Kakursus (Madya) &amp; Wakakursus (Muda)</th>
+                    <th className="p-1.5 border-r border-slate-300 text-left w-44">Kakursus (Muda/Madya/Utama) &amp; Wakakursus (Pertama/Muda/Madya/Utama)</th>
                     <th className="p-1.5 text-center w-24">Akomodasi &amp; Kampus</th>
                   </tr>
                 </thead>
@@ -982,8 +982,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                         <td className="p-1.5 border-r border-slate-200 text-[8.5px] leading-snug">
                           {lead && (
                             <>
-                              <div><strong>Ka:</strong> {lead.kakursus.name} <span className="text-slate-500">(Madya){lead.isKakursusManual ? ' [Manual]' : ''}</span></div>
-                              <div><strong>Waka:</strong> {lead.wakakursus.name} <span className="text-slate-500">(Muda){lead.isWakakursusManual ? ' [Manual]' : ''}</span></div>
+                              <div><strong>Ka:</strong> {lead.kakursus.name} <span className="text-slate-500">(Ahli {lead.kakursus.grade}){lead.isKakursusManual ? ' [Manual]' : ''}</span></div>
+                              <div><strong>Waka:</strong> {lead.wakakursus.name} <span className="text-slate-500">(Ahli {lead.wakakursus.grade}){lead.isWakakursusManual ? ' [Manual]' : ''}</span></div>
                             </>
                           )}
                         </td>
@@ -1246,8 +1246,8 @@ export const OfficialPrintModal: React.FC<OfficialPrintModalProps> = ({
                     <tr className="border-b border-slate-200">
                       <td className="p-2 font-bold bg-slate-50">Rekomendasi Pimpinan Kursus</td>
                       <td className="p-2 space-y-0.5">
-                        <div><strong>Kakursus (WI Ahli Madya):</strong> {leadershipRecsMap.get(program.id)!.kakursus.name} ({leadershipRecsMap.get(program.id)!.kakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isKakursusManual ? ' [Manual]' : ''}</div>
-                        <div><strong>Wakakursus (WI Ahli Muda):</strong> {leadershipRecsMap.get(program.id)!.wakakursus.name} ({leadershipRecsMap.get(program.id)!.wakakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isWakakursusManual ? ' [Manual]' : ''}</div>
+                        <div><strong>Kakursus (WI Ahli {leadershipRecsMap.get(program.id)!.kakursus.grade}):</strong> {leadershipRecsMap.get(program.id)!.kakursus.name} ({leadershipRecsMap.get(program.id)!.kakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isKakursusManual ? ' [Manual]' : ''}</div>
+                        <div><strong>Wakakursus (WI Ahli {leadershipRecsMap.get(program.id)!.wakakursus.grade}):</strong> {leadershipRecsMap.get(program.id)!.wakakursus.name} ({leadershipRecsMap.get(program.id)!.wakakursus.rankTitle}){leadershipRecsMap.get(program.id)!.isWakakursusManual ? ' [Manual]' : ''}</div>
                       </td>
                     </tr>
                   )}

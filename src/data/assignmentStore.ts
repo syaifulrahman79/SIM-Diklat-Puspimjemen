@@ -2451,6 +2451,30 @@ export interface ProgramLeadershipCandidate {
   leadershipCount: number;
   score: number;
   reason: string;
+  meetsGradeRequirement?: boolean;
+  gradeRequirementNote?: string;
+}
+
+export const KAKURSUS_ALLOWED_GRADES: ReadonlyArray<Lecturer['grade']> = ['Muda', 'Madya', 'Utama'];
+export const WAKAKURSUS_ALLOWED_GRADES: ReadonlyArray<Lecturer['grade']> = ['Pertama', 'Muda', 'Madya', 'Utama'];
+
+export const KAKURSUS_REQUIREMENT_LABEL = 'WI Ahli Muda, Madya, atau Utama';
+export const KAKURSUS_REQUIREMENT_SHORT = 'Muda/Madya/Utama';
+export const WAKAKURSUS_REQUIREMENT_LABEL = 'WI Ahli Pertama, Muda, Madya, atau Utama';
+export const WAKAKURSUS_REQUIREMENT_SHORT = 'Pertama/Muda/Madya/Utama';
+
+export function isEligibleForKakursus(grade: Lecturer['grade']): boolean {
+  return grade === 'Muda' || grade === 'Madya' || grade === 'Utama' || grade === 'Madya/Muda';
+}
+
+export function isEligibleForWakakursus(grade: Lecturer['grade']): boolean {
+  return (
+    grade === 'Pertama' ||
+    grade === 'Muda' ||
+    grade === 'Madya' ||
+    grade === 'Utama' ||
+    grade === 'Madya/Muda'
+  );
 }
 
 export interface ProgramLeadershipOverride {
@@ -2542,8 +2566,8 @@ export interface ProgramLeadershipRecommendation {
   programId: number;
   programCode: string;
   programName: string;
-  kakursus: ProgramLeadershipCandidate; // Ketentuan: WI Ahli Madya
-  wakakursus: ProgramLeadershipCandidate; // Ketentuan: WI Ahli Muda
+  kakursus: ProgramLeadershipCandidate; // Ketentuan: WI Ahli Muda, Madya, atau Utama
+  wakakursus: ProgramLeadershipCandidate; // Ketentuan: WI Ahli Pertama, Muda, Madya, atau Utama
   kakursusBackup?: ProgramLeadershipCandidate;
   wakakursusBackup?: ProgramLeadershipCandidate;
   isKakursusManual?: boolean;
@@ -2566,38 +2590,50 @@ export function getAllProgramLeadershipRecommendations(
   const prefs = preferencesMap || getStoredLecturerPreferences();
   const overrides = overridesMap !== undefined ? overridesMap : getStoredLeadershipOverrides();
 
-  const madyaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Madya');
-  const mudaLecturers = LECTURERS_DATA.filter(l => l.grade === 'Muda');
+  const kakursusEligibleLecturers = LECTURERS_DATA.filter(l => isEligibleForKakursus(l.grade));
+  const wakakursusEligibleLecturers = LECTURERS_DATA.filter(l => isEligibleForWakakursus(l.grade));
 
   const programMap = new Map<number, TrainingProgram>();
   TRAINING_PROGRAMS.forEach(p => programMap.set(p.id, p));
 
   const sortedPrograms = [...TRAINING_PROGRAMS].sort((a, b) => {
-    // Prioritize programs that already have exactly 1 Madya teaching, then chronologically
-    const aMadyaTeaching = assignments.filter(x => x.programId === a.id && !x.isExternal && x.role !== 'Cadangan' && madyaLecturers.some(m => m.id === x.lecturerId)).length;
-    const bMadyaTeaching = assignments.filter(x => x.programId === b.id && !x.isExternal && x.role !== 'Cadangan' && madyaLecturers.some(m => m.id === x.lecturerId)).length;
-    if ((aMadyaTeaching === 1 ? 0 : 1) !== (bMadyaTeaching === 1 ? 0 : 1)) {
-      return (aMadyaTeaching === 1 ? 0 : 1) - (bMadyaTeaching === 1 ? 0 : 1);
+    // Prioritize programs that already have exactly 1 eligible Kakursus teaching, then chronologically
+    const aEligibleTeaching = assignments.filter(
+      x =>
+        x.programId === a.id &&
+        !x.isExternal &&
+        x.role !== 'Cadangan' &&
+        kakursusEligibleLecturers.some(m => m.id === x.lecturerId)
+    ).length;
+    const bEligibleTeaching = assignments.filter(
+      x =>
+        x.programId === b.id &&
+        !x.isExternal &&
+        x.role !== 'Cadangan' &&
+        kakursusEligibleLecturers.some(m => m.id === x.lecturerId)
+    ).length;
+    if ((aEligibleTeaching === 1 ? 0 : 1) !== (bEligibleTeaching === 1 ? 0 : 1)) {
+      return (aEligibleTeaching === 1 ? 0 : 1) - (bEligibleTeaching === 1 ? 0 : 1);
     }
     return a.startDate.localeCompare(b.startDate) || a.id - b.id;
   });
 
-  // Track assigned Kakursus (Madya) and Wakakursus (Muda) programs for fairness & date-conflict avoidance
+  // Track assigned Kakursus (Muda/Madya/Utama) and Wakakursus (Pertama/Muda/Madya/Utama) programs
   const kakursusAssignedProgs = new Map<number, TrainingProgram[]>();
-  madyaLecturers.forEach(l => kakursusAssignedProgs.set(l.id, []));
+  kakursusEligibleLecturers.forEach(l => kakursusAssignedProgs.set(l.id, []));
 
   const wakakursusAssignedProgs = new Map<number, TrainingProgram[]>();
-  mudaLecturers.forEach(l => wakakursusAssignedProgs.set(l.id, []));
+  wakakursusEligibleLecturers.forEach(l => wakakursusAssignedProgs.set(l.id, []));
 
   const kakursusByProg = new Map<number, { primary: ProgramLeadershipCandidate; backup?: ProgramLeadershipCandidate }>();
 
-  // Step 1: Select Kakursus (strictly WI Ahli Madya) for all 43 programs
+  // Step 1: Select Kakursus (WI Ahli Muda, Madya, atau Utama) for all 43 programs
   for (const prog of sortedPrograms) {
     const targetCampus = getProgramCampusLocation(prog);
     const progAsgs = assignments.filter(a => a.programId === prog.id && !a.isExternal && a.role !== 'Cadangan');
     const coreSubjSample = prog.curriculum.core[0] || prog.name;
 
-    const scoredCandidates: ProgramLeadershipCandidate[] = madyaLecturers.map(lec => {
+    const scoredCandidates: ProgramLeadershipCandidate[] = kakursusEligibleLecturers.map(lec => {
       const pref = prefs[lec.id];
       const teachingAsg = progAsgs.find(a => a.lecturerId === lec.id);
       const isTeaching = Boolean(teachingAsg);
@@ -2619,7 +2655,11 @@ export function getAllProgramLeadershipRecommendations(
       if (chosenInForm) score += 450;
       if (sameCampus) score += 380;
 
-      // Balance Kakursus load evenly across 41 Madya WIs (1-2 per Madya max)
+      // Mild seniority preference: Utama > Madya > Muda, while still allowing Muda who actively teach/match
+      if (lec.grade === 'Utama') score += 350;
+      else if (lec.grade === 'Madya' || lec.grade === 'Madya/Muda') score += 220;
+
+      // Balance Kakursus load evenly across eligible WIs (49 WI for 43 programs -> ideally max 1 each)
       if (leadCount === 0) score += 1800;
       else if (leadCount === 1) score -= 900;
       else score -= 3500 + leadCount * 1000;
@@ -2627,12 +2667,12 @@ export function getAllProgramLeadershipRecommendations(
       // Strongly avoid date conflicts between two Kakursus appointments
       if (hasOverlap) score -= 2400 * overlaps.length;
 
-      // Prefer experienced Kepemimpinan/Manajemen Madya on strategic leadership programs
+      // Prefer experienced Kepemimpinan/Manajemen WIs on strategic leadership programs
       if (prog.category === 'Kepemimpinan' && lec.subjects.some(s => /kepemimpinan|pka|pkp|strategi|bela negara/i.test(s))) {
         score += 220;
       }
 
-      const reasonParts: string[] = ['WI Ahli Madya'];
+      const reasonParts: string[] = [`WI Ahli ${lec.grade}`];
       if (isTeaching) reasonParts.push(`Pengampu Aktif (${teachingAsg!.subject.split(' - ')[0]})`);
       else if (chosenInForm) reasonParts.push('Memilih Diklat di Form WI');
       if (certAlign.matchedWorkHistory.length > 0) reasonParts.push(`Riwayat ${certAlign.matchedWorkHistory[0]}`);
@@ -2655,7 +2695,8 @@ export function getAllProgramLeadershipRecommendations(
         hasDateOverlapWithOtherLead: hasOverlap,
         leadershipCount: leadCount + 1,
         score,
-        reason: reasonParts.join(' · ')
+        reason: reasonParts.join(' · '),
+        meetsGradeRequirement: true
       };
     }).sort((a, b) => b.score - a.score || a.lecturerId - b.lecturerId);
 
@@ -2667,7 +2708,7 @@ export function getAllProgramLeadershipRecommendations(
     }
   }
 
-  // Step 2: Select Wakakursus (strictly WI Ahli Muda) chronologically across all 43 programs
+  // Step 2: Select Wakakursus (WI Ahli Pertama, Muda, Madya, atau Utama) chronologically across all 43 programs
   const chronoPrograms = [...TRAINING_PROGRAMS].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
   const resultMap = new Map<number, ProgramLeadershipRecommendation>();
 
@@ -2677,70 +2718,83 @@ export function getAllProgramLeadershipRecommendations(
     const progAsgs = assignments.filter(a => a.programId === prog.id && !a.isExternal && a.role !== 'Cadangan');
     const coreSubjSample = prog.curriculum.core[0] || prog.name;
 
-    const scoredMuda: ProgramLeadershipCandidate[] = mudaLecturers.map(lec => {
-      const pref = prefs[lec.id];
-      const teachingAsg = progAsgs.find(a => a.lecturerId === lec.id);
-      const isTeaching = Boolean(teachingAsg);
-      const existingLeadProgs = wakakursusAssignedProgs.get(lec.id) || [];
-      const leadCount = existingLeadProgs.length;
-      const overlaps = existingLeadProgs.filter(ep => checkProgramDateOverlap(ep, prog));
-      const hasOverlap = overlaps.length > 0;
-      const sameCampus = lec.location === targetCampus;
-      const chosenInForm = pref?.selectedPrograms?.some(sp => sp.programId === prog.id) || false;
-      const certAlign = evaluateCertificationAndCompetencyAlignment(
-        teachingAsg?.subject || coreSubjSample,
-        prog,
-        lec,
-        pref
-      );
+    const scoredWaka: ProgramLeadershipCandidate[] = wakakursusEligibleLecturers
+      .filter(lec => lec.id !== kakursusEntry?.primary?.lecturerId)
+      .map(lec => {
+        const pref = prefs[lec.id];
+        const teachingAsg = progAsgs.find(a => a.lecturerId === lec.id);
+        const isTeaching = Boolean(teachingAsg);
+        const existingWakaProgs = wakakursusAssignedProgs.get(lec.id) || [];
+        const existingKakursusProgs = kakursusAssignedProgs.get(lec.id) || [];
+        const wakaLeadCount = existingWakaProgs.length;
+        const kakursusCount = existingKakursusProgs.length;
+        const allOtherLeadProgs = [...existingWakaProgs, ...existingKakursusProgs];
+        const overlaps = allOtherLeadProgs.filter(ep => checkProgramDateOverlap(ep, prog));
+        const hasOverlap = overlaps.length > 0;
+        const sameCampus = lec.location === targetCampus;
+        const chosenInForm = pref?.selectedPrograms?.some(sp => sp.programId === prog.id) || false;
+        const certAlign = evaluateCertificationAndCompetencyAlignment(
+          teachingAsg?.subject || coreSubjSample,
+          prog,
+          lec,
+          pref
+        );
 
-      let score = Math.round(certAlign.score * 1.4);
-      if (isTeaching) score += 2200;
-      if (chosenInForm) score += 400;
-      if (sameCampus) score += 350;
+        let score = Math.round(certAlign.score * 1.4);
+        if (isTeaching) score += 2200;
+        if (chosenInForm) score += 400;
+        if (sameCampus) score += 350;
 
-      // Complementary TNI - Sipil synergy between Kakursus & Wakakursus
-      if (kakursusEntry?.primary && lec.category !== kakursusEntry.primary.category) {
-        score += 550;
-      }
+        // Complementary TNI - Sipil synergy between Kakursus & Wakakursus
+        if (kakursusEntry?.primary && lec.category !== kakursusEntry.primary.category) {
+          score += 550;
+        }
 
-      // Balance Wakakursus evenly across the 8 WI Ahli Muda (43 / 8 ≈ 5-6 each)
-      score -= leadCount * 1100;
+        // Balance Wakakursus evenly across eligible WIs (65 WI for 43 programs)
+        if (wakaLeadCount === 0) score += 1500;
+        else if (wakaLeadCount === 1) score -= 1200;
+        else score -= 3000 + wakaLeadCount * 1000;
 
-      // Penalize date overlap proportionally
-      score -= overlaps.length * 420;
+        // Prefer WIs not already carrying Kakursus duties
+        score -= kakursusCount * 650;
 
-      const reasonParts: string[] = ['WI Ahli Muda'];
-      if (isTeaching) reasonParts.push(`Pengampu Aktif (${teachingAsg!.subject.split(' - ')[0]})`);
-      else if (chosenInForm) reasonParts.push('Memilih Diklat di Form WI');
-      if (kakursusEntry?.primary && lec.category !== kakursusEntry.primary.category) {
-        reasonParts.push(`Sinergi ${kakursusEntry.primary.category === 'Militer' ? 'TNI–PNS' : 'PNS–TNI'} dgn Kakursus`);
-      }
-      if (certAlign.matchedWorkHistory.length > 0) reasonParts.push(`Riwayat ${certAlign.matchedWorkHistory[0]}`);
-      if (certAlign.matchedCertifications.length > 0) reasonParts.push(`Sertifikasi ${certAlign.matchedCertifications[0]}`);
-      else if (certAlign.matchedCompetencies.length > 0) reasonParts.push(`Keahlian ${certAlign.matchedCompetencies[0]}`);
-      if (sameCampus) reasonParts.push(targetCampus === 'Wilayah Salemba' ? 'Kampus Salemba' : 'Kampus Pondok Labu');
+        // Strongly penalize date overlap against both Kakursus and Wakakursus schedules
+        if (hasOverlap) score -= overlaps.length * 1800;
 
-      return {
-        lecturerId: lec.id,
-        name: lec.name,
-        rankTitle: lec.rankTitle,
-        grade: lec.grade,
-        category: lec.category,
-        department: lec.department,
-        location: lec.location,
-        isTeachingInProgram: isTeaching,
-        assignedSubjectInProgram: teachingAsg?.subject,
-        sameCampus,
-        hasDateOverlapWithOtherLead: hasOverlap,
-        leadershipCount: leadCount + 1,
-        score,
-        reason: reasonParts.join(' · ')
-      };
-    }).sort((a, b) => b.score - a.score || a.lecturerId - b.lecturerId);
+        const reasonParts: string[] = [`WI Ahli ${lec.grade}`];
+        if (isTeaching) reasonParts.push(`Pengampu Aktif (${teachingAsg!.subject.split(' - ')[0]})`);
+        else if (chosenInForm) reasonParts.push('Memilih Diklat di Form WI');
+        if (kakursusEntry?.primary && lec.category !== kakursusEntry.primary.category) {
+          reasonParts.push(`Sinergi ${kakursusEntry.primary.category === 'Militer' ? 'TNI–PNS' : 'PNS–TNI'} dgn Kakursus`);
+        }
+        if (certAlign.matchedWorkHistory.length > 0) reasonParts.push(`Riwayat ${certAlign.matchedWorkHistory[0]}`);
+        if (certAlign.matchedCertifications.length > 0) reasonParts.push(`Sertifikasi ${certAlign.matchedCertifications[0]}`);
+        else if (certAlign.matchedCompetencies.length > 0) reasonParts.push(`Keahlian ${certAlign.matchedCompetencies[0]}`);
+        if (sameCampus) reasonParts.push(targetCampus === 'Wilayah Salemba' ? 'Kampus Salemba' : 'Kampus Pondok Labu');
+        if (!hasOverlap) reasonParts.push('Bebas Benturan Pimpinan Kursus');
 
-    const wakaPrimary = scoredMuda[0];
-    const wakaBackup = scoredMuda[1];
+        return {
+          lecturerId: lec.id,
+          name: lec.name,
+          rankTitle: lec.rankTitle,
+          grade: lec.grade,
+          category: lec.category,
+          department: lec.department,
+          location: lec.location,
+          isTeachingInProgram: isTeaching,
+          assignedSubjectInProgram: teachingAsg?.subject,
+          sameCampus,
+          hasDateOverlapWithOtherLead: hasOverlap,
+          leadershipCount: wakaLeadCount + kakursusCount + 1,
+          score,
+          reason: reasonParts.join(' · '),
+          meetsGradeRequirement: true
+        };
+      })
+      .sort((a, b) => b.score - a.score || a.lecturerId - b.lecturerId);
+
+    const wakaPrimary = scoredWaka[0];
+    const wakaBackup = scoredWaka[1];
     if (wakaPrimary) {
       wakakursusAssignedProgs.get(wakaPrimary.lecturerId)?.push(prog);
     }
@@ -2769,7 +2823,8 @@ export function getAllProgramLeadershipRecommendations(
     prog: TrainingProgram,
     role: 'kakursus' | 'wakakursus',
     otherRoleProgs: TrainingProgram[],
-    autoScore: number
+    autoScore: number,
+    duplicatesOtherRoleInSameProg: boolean
   ): ProgramLeadershipCandidate => {
     const targetCampus = getProgramCampusLocation(prog);
     const teachingAsg = assignments.find(
@@ -2777,15 +2832,23 @@ export function getAllProgramLeadershipRecommendations(
     );
     const sameCampus = lec.location === targetCampus;
     const hasOverlap = otherRoleProgs.some(ep => ep.id !== prog.id && checkProgramDateOverlap(ep, prog));
-    const expectedGrade = role === 'kakursus' ? 'Madya' : 'Muda';
-    const gradeMatches = lec.grade === expectedGrade || (role === 'kakursus' && lec.grade === 'Utama');
-    const parts: string[] = ['Ditetapkan Manual', lec.positionTitle || `WI Ahli ${lec.grade}`];
-    if (!gradeMatches) {
-      parts.push(`Penyesuaian Jenjang Manual (ketentuan: Ahli ${expectedGrade})`);
+    const meetsGradeRequirement =
+      role === 'kakursus' ? isEligibleForKakursus(lec.grade) : isEligibleForWakakursus(lec.grade);
+    const requiredLabel = role === 'kakursus' ? KAKURSUS_REQUIREMENT_LABEL : WAKAKURSUS_REQUIREMENT_LABEL;
+    const gradeRequirementNote = meetsGradeRequirement
+      ? undefined
+      : `Tidak memenuhi syarat jenjang (wajib: ${requiredLabel})`;
+
+    const parts: string[] = ['Ditetapkan Manual', `WI Ahli ${lec.grade}`];
+    if (gradeRequirementNote) {
+      parts.push(gradeRequirementNote);
+    }
+    if (duplicatesOtherRoleInSameProg) {
+      parts.push('Peringatan: WI sama dengan peran pimpinan lain pada diklat ini');
     }
     if (teachingAsg) parts.push(`Pengampu Aktif (${teachingAsg.subject.split(' - ')[0]})`);
     if (sameCampus) parts.push(targetCampus === 'Wilayah Salemba' ? 'Kampus Salemba' : 'Kampus Pondok Labu');
-    if (hasOverlap) parts.push(`Tumpang Tindih Jadwal ${role === 'kakursus' ? 'Kakursus' : 'Wakakursus'} Lain`);
+    if (hasOverlap) parts.push('Tumpang Tindih Jadwal Pimpinan Kursus Lain');
 
     return {
       lecturerId: lec.id,
@@ -2801,14 +2864,22 @@ export function getAllProgramLeadershipRecommendations(
       hasDateOverlapWithOtherLead: hasOverlap,
       leadershipCount: otherRoleProgs.length + 1,
       score: autoScore,
-      reason: parts.join(' · ')
+      reason: parts.join(' · '),
+      meetsGradeRequirement,
+      gradeRequirementNote
     };
   };
 
   if (overrides && Object.keys(overrides).length > 0) {
     // First determine effective lecturer IDs per role so overlap/count reflect final state
-    const effectiveKakursusProgs = new Map<number, TrainingProgram[]>();
-    const effectiveWakaProgs = new Map<number, TrainingProgram[]>();
+    const effectiveAllLeadProgs = new Map<number, TrainingProgram[]>();
+    const addLeadProg = (lecId: number, prog: TrainingProgram) => {
+      const existing = effectiveAllLeadProgs.get(lecId) || [];
+      if (!existing.some(p => p.id === prog.id)) {
+        effectiveAllLeadProgs.set(lecId, [...existing, prog]);
+      }
+    };
+
     resultMap.forEach((rec, progId) => {
       const prog = programMap.get(progId);
       if (!prog) return;
@@ -2819,8 +2890,8 @@ export function getAllProgramLeadershipRecommendations(
       const wId = ov?.wakakursusLecturerId && lecturerById.has(ov.wakakursusLecturerId)
         ? ov.wakakursusLecturerId
         : rec.wakakursus.lecturerId;
-      effectiveKakursusProgs.set(kId, [...(effectiveKakursusProgs.get(kId) || []), prog]);
-      effectiveWakaProgs.set(wId, [...(effectiveWakaProgs.get(wId) || []), prog]);
+      addLeadProg(kId, prog);
+      addLeadProg(wId, prog);
     });
 
     resultMap.forEach((rec, progId) => {
@@ -2828,13 +2899,21 @@ export function getAllProgramLeadershipRecommendations(
       const prog = programMap.get(progId);
       if (!ov || !prog) return;
 
+      const finalKId = ov.kakursusLecturerId && lecturerById.has(ov.kakursusLecturerId)
+        ? ov.kakursusLecturerId
+        : rec.autoKakursus?.lecturerId ?? rec.kakursus.lecturerId;
+      const finalWId = ov.wakakursusLecturerId && lecturerById.has(ov.wakakursusLecturerId)
+        ? ov.wakakursusLecturerId
+        : rec.autoWakakursus?.lecturerId ?? rec.wakakursus.lecturerId;
+      const isDuplicatePair = finalKId === finalWId;
+
       let nextKakursus = rec.kakursus;
       let isKakursusManual = false;
       if (ov.kakursusLecturerId && ov.kakursusLecturerId !== rec.autoKakursus?.lecturerId) {
         const lec = lecturerById.get(ov.kakursusLecturerId);
         if (lec) {
-          const others = (effectiveKakursusProgs.get(lec.id) || []).filter(p => p.id !== progId);
-          nextKakursus = buildManualCandidate(lec, prog, 'kakursus', others, rec.kakursus.score);
+          const others = (effectiveAllLeadProgs.get(lec.id) || []).filter(p => p.id !== progId);
+          nextKakursus = buildManualCandidate(lec, prog, 'kakursus', others, rec.kakursus.score, isDuplicatePair);
           isKakursusManual = true;
         }
       }
@@ -2844,8 +2923,8 @@ export function getAllProgramLeadershipRecommendations(
       if (ov.wakakursusLecturerId && ov.wakakursusLecturerId !== rec.autoWakakursus?.lecturerId) {
         const lec = lecturerById.get(ov.wakakursusLecturerId);
         if (lec) {
-          const others = (effectiveWakaProgs.get(lec.id) || []).filter(p => p.id !== progId);
-          nextWaka = buildManualCandidate(lec, prog, 'wakakursus', others, rec.wakakursus.score);
+          const others = (effectiveAllLeadProgs.get(lec.id) || []).filter(p => p.id !== progId);
+          nextWaka = buildManualCandidate(lec, prog, 'wakakursus', others, rec.wakakursus.score, isDuplicatePair);
           isWakakursusManual = true;
         }
       }

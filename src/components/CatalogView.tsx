@@ -15,6 +15,8 @@ import {
   getAllProgramLeadershipRecommendations,
   ProgramLeadershipRecommendation,
   ProgramLeadershipOverride,
+  KAKURSUS_REQUIREMENT_SHORT,
+  WAKAKURSUS_REQUIREMENT_SHORT,
   getAllProgramSubjectCoverages,
   ProgramSubjectCoverageSummary
 } from '../data/assignmentStore.ts';
@@ -223,7 +225,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               Katalog 43 Program Pelatihan, Keterisian Materi &amp; Rekomendasi Kakursus–Wakakursus
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-              Menampilkan seluruh mata pelatihan pada masing-masing diklat beserta notifikasi status keterisian pengampu/pilihan WI, serta rekomendasi <strong className="text-slate-900">Kakursus (WI Ahli Madya)</strong> dan <strong className="text-slate-900">Wakakursus (WI Ahli Muda)</strong>.
+              Menampilkan seluruh mata pelatihan pada masing-masing diklat beserta notifikasi status keterisian pengampu/pilihan WI, serta rekomendasi <strong className="text-slate-900">Kakursus ({KAKURSUS_REQUIREMENT_SHORT})</strong> dan <strong className="text-slate-900">Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT})</strong>.
             </p>
           </div>
 
@@ -283,7 +285,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               {globalCoverageTotals.totalSubjects} Materi
             </div>
             <div className={`text-[11px] mt-0.5 ${coverageFilter === 'ALL' ? 'text-amber-300' : 'text-slate-600'}`}>
-              Kakursus (Madya) &amp; Wakakursus (Muda) siap
+              Kakursus ({KAKURSUS_REQUIREMENT_SHORT}) &amp; Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT})
             </div>
           </button>
 
@@ -588,7 +590,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Rekomendasi Kakursus (WI Ahli Madya) & Wakakursus (WI Ahli Muda) */}
+                  {/* Rekomendasi Kakursus (Muda/Madya/Utama) & Wakakursus (Pertama/Muda/Madya/Utama) */}
                   {lead && (
                     <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
@@ -597,7 +599,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                             <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                             <span>Rekomendasi Kakursus</span>
                           </span>
-                          <span className="font-semibold text-amber-800">WI Ahli Madya{lead.isKakursusManual ? ' · Manual' : ''}</span>
+                          <span className="font-semibold text-amber-800">WI Ahli {lead.kakursus.grade}{lead.isKakursusManual ? ' · Manual' : ''}</span>
                         </div>
                         <button
                           type="button"
@@ -616,7 +618,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                             <Shield className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                             <span>Rekomendasi Wakakursus</span>
                           </span>
-                          <span className="font-semibold text-blue-800">WI Ahli Muda{lead.isWakakursusManual ? ' · Manual' : ''}</span>
+                          <span className="font-semibold text-blue-800">WI Ahli {lead.wakakursus.grade}{lead.isWakakursusManual ? ' · Manual' : ''}</span>
                         </div>
                         <button
                           type="button"
@@ -926,7 +928,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Rekapitulasi Rekomendasi Kakursus (WI Ahli Madya) &amp; Wakakursus (WI Ahli Muda) — {filteredPrograms.length} Diklat
+                Rekapitulasi Rekomendasi Kakursus ({KAKURSUS_REQUIREMENT_SHORT}) &amp; Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT}) — {filteredPrograms.length} Diklat
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Disusun proporsional dengan mengutamakan pengampu aktif pada masing-masing diklat, keselarasan kompetensi/sertifikasi, sinergi TNI–PNS, dan lokasi kampus.
@@ -940,8 +942,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
                   <th className="py-3 px-4 w-24">Kode</th>
                   <th className="py-3 px-4">Nama Program Diklat &amp; Jadwal</th>
-                  <th className="py-3 px-4">Rekomendasi Kakursus (WI Ahli Madya)</th>
-                  <th className="py-3 px-4">Rekomendasi Wakakursus (WI Ahli Muda)</th>
+                  <th className="py-3 px-4">Rekomendasi Kakursus ({KAKURSUS_REQUIREMENT_SHORT})</th>
+                  <th className="py-3 px-4">Rekomendasi Wakakursus ({WAKAKURSUS_REQUIREMENT_SHORT})</th>
                   <th className="py-3 px-4 text-right w-44">Status Materi Diklat</th>
                 </tr>
               </thead>
